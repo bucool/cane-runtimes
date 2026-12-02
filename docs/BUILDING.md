@@ -29,6 +29,12 @@ helper also stages the matching declaration file. Outputs are under each package
 `pnpm --dir cane-ts --filter @cane-runtime/core build`. PixiJS can be built without
 LayaAir/Cocos SDKs using `pnpm --dir cane-ts --filter @cane-runtime/pixi-v8... build`.
 
+## Three.js and TapTap Maker
+
+Three.js r184 uses the independent `@cane-runtime/core-v2` package. The existing PixiJS, Cocos and LayaAir packages use `@cane-runtime/core`. See the [Three.js install commands](../cane-three/README.md#install) to build and install it without external engine SDKs.
+
+TapTap Maker loads the Lua Core and UrhoX adapter directly from the game project's scripts and assets. See the [Maker installation guide](../cane-urhox/README.md#install).
+
 ## C# and Unity
 
 The C# Core targets .NET Standard 2.1 and C# 9. With a current .NET SDK:
@@ -42,9 +48,11 @@ under the repository's ignored `.tmp/csharp-v2/build/`. Keep this checkout on
 the permitted build drive.
 
 For Unity 6000.3, use Package Manager **Add package from disk** to install
-`cane-csharp/cane-core/package.json`, then `cane-csharp/cane-unity/package.json`.
+`cane-csharp/cane-core/package.json`, then `cane-unity/package.json`.
 Unity compiles the C# source itself; it does not require a separate Core DLL,
 Rust, a native plugin or an external .NET SDK.
+
+For existing local project references to the former package directories, run `node restore-install-paths.mjs` in the checkout. If Git left local files at an old path, move them aside before creating its link. Unity Git URLs following this branch should use the new package subdirectory. Fixed commits and release tags keep their original layout.
 
 Install URP, UI Toolkit or Addressables adapters as needed. Their installation,
 dependencies and runtime use are described in the [C# family guide](../cane-csharp/README.md).
@@ -69,10 +77,10 @@ Use the official `godot-cpp` checkout at
 `e83fd0904c13356ed1d4c3d09f8bb9132bdc6b77` and a Python interpreter for binding generation:
 
 ```powershell
-cmake -S cane-cpp/cane-godot -B E:/cane-build/godot -DCANE_GODOT_CPP=E:/sdk/godot-cpp-4.5 -DPython3_EXECUTABLE=E:/Python/python.exe
+cmake -S cane-godot -B E:/cane-build/godot -DCANE_GODOT_CPP=E:/sdk/godot-cpp-4.5 -DPython3_EXECUTABLE=E:/Python/python.exe
 cmake --build E:/cane-build/godot --config Release --target cane-godot
 ```
 
-Follow [Godot installation](../cane-cpp/cane-godot/docs/INSTALLATION.md) to place the
+Follow [Godot installation](../cane-godot/docs/INSTALLATION.md) to place the
 DLL and extension descriptor into a project. The native extension includes Core;
 no C# project or Mono installation is needed.

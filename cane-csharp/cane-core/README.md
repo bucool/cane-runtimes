@@ -6,7 +6,7 @@ It has no Unity, Rust, native interop or third-party dependencies.
 
 Reference `Cane.Core.csproj` from a .NET application, or add this directory's
 `package.json` through Unity Package Manager. Use the adjacent
-[Unity adapter](../cane-unity/README.md) for scene and Canvas rendering.
+[Unity adapter](../../cane-unity/README.md) for scene and Canvas rendering.
 
 ```csharp
 using Cane;

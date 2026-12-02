@@ -11,14 +11,14 @@ corresponding `.tgz` delivery files. The package guides below describe usage and
 the required Unity modules.
 
 `cane-core` targets .NET Standard 2.1 and owns decoding, animation, constraints,
-queries and final geometry. [cane-unity](cane-unity/README.md) owns Unity resources,
+queries and final geometry. [cane-unity](../cane-unity/README.md) owns Unity resources,
 scene/Canvas rendering and lifecycle. Unity does not re-evaluate Core output.
-The optional [URP package](cane-unity-urp/README.md) contains scene shaders;
+The optional [URP package](../cane-unity-urp/README.md) contains scene shaders;
 the base Unity package does not depend on URP.
-The optional [UI Toolkit package](cane-unity-uitoolkit/README.md) provides a
+The optional [UI Toolkit package](../cane-unity-uitoolkit/README.md) provides a
 UXML control over the same final geometry and player, without a per-character
 RenderTexture.
-The optional [Addressables package](cane-unity-addressables/README.md) shares
+The optional [Addressables package](../cane-unity-addressables/README.md) shares
 on-demand texture loads and placeholder resources across players.
 
 Core behavior is checked against the TS/Rust references and original animation

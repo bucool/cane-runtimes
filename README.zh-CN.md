@@ -8,11 +8,15 @@
 
 | 语言 | Runtime |
 | --- | --- |
-| TypeScript | [Core](cane-ts/cane-core/README.zh-CN.md)、[PixiJS](cane-ts/cane-pixi-v8/README.zh-CN.md)、[LayaAir 3.4.1](cane-ts/cane-layaair-3.4.1/README.zh-CN.md)、[Cocos Creator 3.8.8](cane-ts/cane-cocos-3.8.8/README.zh-CN.md) |
-| C# v2 | [Core](cane-csharp/cane-core/README.md)、[Unity](cane-csharp/cane-unity/README.md)、[可选适配包](cane-csharp/README.md) |
-| C++ | [Core](cane-cpp/README.zh-CN.md)、[Godot 原生 GDExtension](cane-cpp/cane-godot/README.zh-CN.md)、[Unreal Engine 5.8 源码插件](cane-cpp/cane-unreal/README.zh-CN.md) |
+| TypeScript v1 | [Core](cane-ts/cane-core/README.zh-CN.md)、[PixiJS](cane-pixi-v8/README.zh-CN.md)、[LayaAir 3.4.1](cane-layaair-3.4.1/README.zh-CN.md)、[Cocos Creator 3.8.8](cane-cocos-3.8.8/README.zh-CN.md) |
+| TypeScript v2 | [Core](cane-ts/cane-core-v2/README.zh-CN.md)、[Three.js r184](cane-three/README.zh-CN.md) |
+| Lua 5.4 | [Core](cane-lua/cane-core/README.md)、[TapTap Maker / UrhoX](cane-urhox/README.zh-CN.md) |
+| C# v2 | [Core](cane-csharp/cane-core/README.md)、[Unity](cane-unity/README.md)、[可选适配包](cane-csharp/README.md) |
+| C++ | [Core](cane-cpp/README.zh-CN.md)、[Godot 原生 GDExtension](cane-godot/README.zh-CN.md)、[Unreal Engine 5.8 源码插件](cane-unreal/README.zh-CN.md) |
 
 ## 安装与使用
+
+引擎目录与语言目录在仓库根目录并列。通过旧目录安装的本地工程，可在源码检出中运行一次 `node restore-install-paths.mjs` 来保留原路径。
 
 原生 C# Core 和 Unity v2 已提供 pre-1.0 源码包，另有 URP、UI Toolkit 和
 Addressables 可选集成。请参阅 [C# 系列指南](cane-csharp/README.md)及
@@ -25,12 +29,14 @@ Addressables 可选集成。请参阅 [C# 系列指南](cane-csharp/README.md)�
 
 | 引擎 | 安装方式 |
 | --- | --- |
+| Three.js r184 | 从源码打包并安装 v2 Core 和 Three.js 适配器。[安装说明](cane-three/README.zh-CN.md#安装) |
+| TapTap Maker | 将 Lua Core、UrhoX 脚本和渲染资源复制到游戏工程。[安装说明](cane-urhox/README.zh-CN.md) |
 | Unity v2 | 从磁盘依次安装当前 Core 和 Unity 源码包。[安装说明](cane-csharp/README.md) |
-| Godot 4.7.2、Windows x64 | 将 addon ZIP 解压到工程，无需 C# 或 .NET。[安装说明](cane-cpp/cane-godot/docs/INSTALLATION.md) |
-| Unreal Engine 5.8 | 安装附带 Win64 Core SDK 的插件源码 ZIP，然后编译 C++ 工程的 Editor 目标。[安装说明](cane-cpp/cane-unreal/docs/INSTALLATION.md) |
-| PixiJS v8 | 安装 Core 与 PixiJS npm 压缩包，或使用浏览器构建。[使用指南](cane-ts/cane-pixi-v8/README.zh-CN.md) |
-| Cocos Creator 3.8.8 | 将扩展 ZIP 解压到工程的 `extensions` 目录。[安装说明](cane-ts/cane-cocos-3.8.8/docs/EDITOR_WORKFLOW.zh-CN.md) |
-| LayaAir 3.4.1 | 使用浏览器构建，或把 IDE 资源 ZIP 中的文件复制到工程。[安装说明](cane-ts/cane-layaair-3.4.1/docs/EDITOR_WORKFLOW.zh-CN.md) |
+| Godot 4.7.2、Windows x64 | 将 addon ZIP 解压到工程，无需 C# 或 .NET。[安装说明](cane-godot/docs/INSTALLATION.md) |
+| Unreal Engine 5.8 | 安装附带 Win64 Core SDK 的插件源码 ZIP，然后编译 C++ 工程的 Editor 目标。[安装说明](cane-unreal/docs/INSTALLATION.md) |
+| PixiJS v8 | 安装 Core 与 PixiJS npm 压缩包，或使用浏览器构建。[使用指南](cane-pixi-v8/README.zh-CN.md) |
+| Cocos Creator 3.8.8 | 将扩展 ZIP 解压到工程的 `extensions` 目录。[安装说明](cane-cocos-3.8.8/docs/EDITOR_WORKFLOW.zh-CN.md) |
+| LayaAir 3.4.1 | 使用浏览器构建，或把 IDE 资源 ZIP 中的文件复制到工程。[安装说明](cane-layaair-3.4.1/docs/EDITOR_WORKFLOW.zh-CN.md) |
 
 发行包仅包含 Runtime，不包含引擎 SDK、示例工程、Cane 编辑器或 Cane CLI。
 也可以按下方说明从源码构建。

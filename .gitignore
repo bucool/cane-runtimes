@@ -33,12 +33,29 @@ Thumbs.db
 **/scripts/*
 
 # These two helpers prepare the exact engine SDK required to compile adapters.
-!/cane-ts/cane-layaair-3.4.1/scripts/verify-layaair-sdk.mjs
-!/cane-ts/cane-cocos-3.8.8/scripts/verify-cocos-sdk.mjs
+!/cane-layaair-3.4.1/scripts/verify-layaair-sdk.mjs
+!/cane-cocos-3.8.8/scripts/verify-cocos-sdk.mjs
 
-/cane-cpp/cane-godot/distribution/
-/cane-csharp/cane-unity/toolchain.json
+/cane-godot/distribution/
+/cane-unity/toolchain.json
 /docs/CONTRIBUTING.md
 /docs/DEVELOPMENT_LAYOUT.md
 /docs/CSHARP_CPP_QUICKSTART.md
-/cane-csharp/cane-unity/docs/PLAYER_ACCEPTANCE.md
+/cane-unity/docs/PLAYER_ACCEPTANCE.md
+
+# Production TapTap Maker scripts
+!cane-urhox/scripts/cane_urhox.lua
+!cane-urhox/scripts/cane_urhox/
+
+# Local aliases created by restore-install-paths.mjs
+/cane-ts/cane-pixi-v8
+/cane-ts/cane-cocos-3.8.8
+/cane-ts/cane-layaair-3.4.1
+/cane-csharp/cane-unity
+/cane-csharp/cane-unity-urp
+/cane-csharp/cane-unity-uitoolkit
+/cane-csharp/cane-unity-addressables
+/cane-cpp/cane-godot
+/cane-cpp/cane-unreal
+/cane-lua/cane-urhox
+/cane-ts/cane-three

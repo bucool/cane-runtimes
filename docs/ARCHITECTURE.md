@@ -17,9 +17,11 @@ API facade and export formats are not retained in this implementation.
 
 ## Language boundaries
 
-Each language owns one independent Core and its engine adapters:
+Language directories contain renderer-neutral Cores. Engine packages are separate top-level directories.
 
-- `cane-ts/cane-core`: TypeScript Core; PixiJS, LayaAir and Cocos adapters are sibling packages.
+- `cane-ts/cane-core`: TypeScript v1 Core for PixiJS, LayaAir and Cocos.
+- `cane-ts/cane-core-v2` supplies the indexed TypeScript Core for Three.js r184.
+- `cane-lua/cane-core` supplies Lua animation and final geometry to the TapTap Maker adapter.
 - `cane-csharp/cane-core`: native v2 managed Core; Unity integration is in `cane-unity`.
 - `cane-cpp/cane-core`: independent native Core; Godot integration is in `cane-godot`
   and the UE 5.8 source integration is in `cane-unreal`.

@@ -1,0 +1,40 @@
+{
+  "name": "@cane-runtime/three",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Three.js rendering for Cane skeletal animation.",
+  "license": "UNLICENSED",
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist/**/*.js",
+    "dist/**/*.d.ts",
+    "dist/**/*.js.map",
+    "dist/**/*.d.ts.map",
+    "README.md",
+    "README.zh-CN.md"
+  ],
+  "scripts": {
+    "build": "tsc -b",
+    "prepack": "tsc -b",
+    "typecheck": "tsc -b --pretty false"
+  },
+  "dependencies": {
+    "@cane-runtime/core-v2": "workspace:*"
+  },
+  "peerDependencies": {
+    "three": "0.184.x"
+  },
+  "devDependencies": {
+    "@types/three": "~0.184.0",
+    "three": "0.184.0"
+  }
+}

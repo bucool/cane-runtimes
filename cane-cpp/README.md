@@ -12,11 +12,11 @@ instance resources, retained Bounds, queries and transactional player state. It 
 
 See [loading](docs/LOADING.md), [player controls](docs/PLAYER.md),
 [constraints](docs/CONSTRAINTS.md), [geometry](docs/VERTEX_GEOMETRY.md), and
-[resources](docs/RESOURCES.md) for the public contracts. The [native Godot adapter](cane-godot/README.md) exposes Core controls through
-GDScript and projects final packets. Its [installation guide](cane-godot/docs/INSTALLATION.md)
+[resources](docs/RESOURCES.md) for the public contracts. The [native Godot adapter](../cane-godot/README.md) exposes Core controls through
+GDScript and projects final packets. Its [installation guide](../cane-godot/docs/INSTALLATION.md)
 describes source installation and platform requirements.
 
-The [Unreal Engine 5.8 adapter](cane-unreal/README.md) shares this Core and provides
+The [Unreal Engine 5.8 adapter](../cane-unreal/README.md) shares this Core and provides
 runtime/editor modules, scene and UMG hosts. UE 5.8.3 / Win64 builds, nine native
 D3D12 checks in two fresh processes, and a cooked Spineboy game have passed.
 See the adapter's verification scope and rendering limits before adoption.

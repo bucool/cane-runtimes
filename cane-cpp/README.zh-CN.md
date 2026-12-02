@@ -15,10 +15,10 @@ C++17 Core 负责 JSON/CANEB 和 Atlas 加载、动画轨道/队列/混合、全
 
 公开接口约定见[加载](docs/LOADING.md)、[播放器控制](docs/PLAYER.md)、[约束](docs/CONSTRAINTS.md)、
 [几何](docs/VERTEX_GEOMETRY.md)和[资源](docs/RESOURCES.md)。
-[原生 Godot 适配器](cane-godot/README.zh-CN.md)通过 GDScript 提供 Core 控制并投影最终数据包，
-其[安装指南](cane-godot/docs/INSTALLATION.md)介绍源码安装和平台要求。
+[原生 Godot 适配器](../cane-godot/README.zh-CN.md)通过 GDScript 提供 Core 控制并投影最终数据包，
+其[安装指南](../cane-godot/docs/INSTALLATION.md)介绍源码安装和平台要求。
 
-[Unreal Engine 5.8 适配器](cane-unreal/README.zh-CN.md)复用同一个 Core，包含
+[Unreal Engine 5.8 适配器](../cane-unreal/README.zh-CN.md)复用同一个 Core，包含
 运行时/编辑器模块、场景组件和 UMG 控件。已通过 UE 5.8.3 / Win64 编译、两次
 独立进程中的 9 项 D3D12 检查，以及 Spineboy 打包程序验证。具体验证范围和
 渲染限制见适配器说明。

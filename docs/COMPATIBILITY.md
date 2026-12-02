@@ -1,5 +1,9 @@
 # Compatibility and version policy
 
+## Three.js and TapTap Maker
+
+[Three.js r184](../cane-three/README.md) consumes v2 JSON and `.cane2` through `@cane-runtime/core-v2`. [TapTap Maker](../cane-urhox/README.md) consumes the same exports through the Lua 5.4 Core. Existing v1 TypeScript applications keep their `@cane-runtime/core` dependency.
+
 ## C# and Unity v2
 
 The native [C# Core](../cane-csharp/cane-core/README.md) uses the
@@ -11,7 +15,7 @@ these do not load v1 CANEB or provide the old RuntimePlayer API.
 Unity integration is validated on Unity 6000.3.23f1, Windows x64 Mono and D3D11,
 in Gamma and Linear, including Built-in and URP 17.3 Forward, Forward+ and 2D.
 Optional UI Toolkit and Addressables packages use the same Core and player.
-See the [Unity guide](../cane-csharp/cane-unity/README.md) and measured
+See the [Unity guide](../cane-unity/README.md) and measured
 [performance profile](../cane-csharp/docs/PERFORMANCE.md). Other deployment
 profiles require their own validation. The historical v1 results below do not
 certify these replacement packages.
@@ -98,7 +102,7 @@ does not silently approximate Cane light/dark or linear-light shader math.
 Gamma is the default. Linear requires a single encoded base-level color target
 without depth/stencil or host masks; WebGL2 also requires floating-point color
 attachments. It includes the actual prior destination in a floating-point pass,
-then encodes back for native Pixi content. See the [Pixi integration guide](../cane-ts/cane-pixi-v8/README.md#texture-and-color-contract)
+then encodes back for native Pixi content. See the [Pixi integration guide](../cane-pixi-v8/README.md#texture-and-color-contract)
 for target limits and performance costs, and [render profiles](RENDER_COLOR_SPACES.md)
 for the shared color rules. Core clipping remains valid in both modes.
 
@@ -148,7 +152,7 @@ iOS and other native graphics backends remain unverified. Linear requires
 an explicit per-character `IsolatedSurface`: other Canvas nodes and the scene
 backdrop do not participate in its internal composition, and native Slot objects
 cannot be interleaved inside it. Keep `Direct + Gamma` for native scene ordering.
-See the [Cocos API guide](../cane-ts/cane-cocos-3.8.8/docs/API.md) for float texture,
+See the [Cocos API guide](../cane-cocos-3.8.8/docs/API.md) for float texture,
 surface-size and effect reimport requirements.
 
 ## SemVer policy

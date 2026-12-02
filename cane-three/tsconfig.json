@@ -1,0 +1,17 @@
+{
+  "extends": "../cane-ts/tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "rootDir": "src",
+    "outDir": "dist",
+    "tsBuildInfoFile": "dist/three.tsbuildinfo"
+  },
+  "include": [
+    "src/**/*.ts"
+  ],
+  "references": [
+    {
+      "path": "../cane-ts/cane-core-v2"
+    }
+  ]
+}

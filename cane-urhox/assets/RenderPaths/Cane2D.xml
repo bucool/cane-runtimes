@@ -1,0 +1,4 @@
+<renderpath>
+    <command type="clear" color="0 0 0 0" depth="1" stencil="0" />
+    <command type="scenepass" pass="alpha" sort="backtofront" />
+</renderpath>
