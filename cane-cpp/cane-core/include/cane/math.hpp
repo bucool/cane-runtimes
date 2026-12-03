@@ -1,32 +1,29 @@
 #pragma once
+
+#include <array>
 #include <optional>
 
 namespace cane {
-inline constexpr float matrix_epsilon = 1.1920928955078125e-7f;
-inline constexpr float pi = 3.1415927410125732421875f;
-inline constexpr float degrees_to_radians = pi / 180.0f;
-inline constexpr float radians_to_degrees = 180.0f / pi;
 
-struct Point { float x = 0, y = 0; };
-struct BoneLocal {
-    float x = 0, y = 0, rotation_degrees = 0, scale_x = 1, scale_y = 1;
-    float shear_x_degrees = 0, shear_y_degrees = 0;
-};
-enum class TransformMode { inherit_all, translation_only, ignore_rotation_and_reflection, ignore_scale, ignore_scale_and_reflection };
+inline constexpr double pi = 3.14159265358979323846;
+inline constexpr double deg = pi / 180;
+inline constexpr double rad = 180 / pi;
+enum class Inherit { normal, translation, no_rotation_or_reflection, no_scale, no_scale_or_reflection };
+enum BoneChannel { x, y, rotation, scale_x, scale_y, shear_x, shear_y, inherit };
+using Point = std::array<double, 2>;
+using Matrix = std::array<double, 6>;
+using LocalPose = std::array<double, 8>;
 
-// Authoritative X-right/Y-up world transform, including shear and reflection.
-struct Affine {
-    float a = 1, b = 0, c = 0, d = 1, tx = 0, ty = 0;
-    [[nodiscard]] float determinant() const noexcept;
-    [[nodiscard]] bool finite() const noexcept;
-    [[nodiscard]] Point transform(Point point) const noexcept;
-    [[nodiscard]] Point transform_direction(Point direction) const noexcept;
-    [[nodiscard]] std::optional<Affine> inverse(float determinant_threshold = 0) const noexcept;
-    [[nodiscard]] static Affine from_local(const BoneLocal& local) noexcept;
-    [[nodiscard]] static Affine child(const Affine& parent, const BoneLocal& local, TransformMode mode);
-};
-[[nodiscard]] Affine operator*(const Affine& left, const Affine& right) noexcept;
-[[nodiscard]] float hypot(float x, float y) noexcept;
-[[nodiscard]] float wrap_degrees(float value) noexcept;
-[[nodiscard]] float constraint_degrees(float value) noexcept;
+double wrap_angle(double value);
+double hypot(double x, double y);
+Point local_to_world(const double* world, int bone, double x, double y);
+std::optional<Point> world_to_local(const double* world, int bone, double x, double y);
+std::optional<LocalPose> bone_local_for_world(const Matrix* parent, const Matrix& world, const LocalPose& reference);
+
+// Pose: 8 doubles/bone; world: column-major [a,b,c,d,x,y]; cached local basis: 9 doubles/bone.
+void update_bone(int bone, int parent, const double* pose, double* world, double* bases,
+                 double scale_x = 1, double scale_y = 1, double x = 0, double y = 0);
+void sync_bone(int bone, int parent, double* pose, const double* world,
+               double scale_x = 1, double scale_y = 1, double x = 0, double y = 0);
+
 }

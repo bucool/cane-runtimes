@@ -1,5 +1,5 @@
 import { Box3, BufferAttribute, BufferGeometry, DynamicDrawUsage, Mesh, Sphere, type Material } from "three";
-import type { Draw } from "@cane-runtime/core-v2";
+import type { Draw } from "@cane-runtime/core";
 import type { CaneAsset } from "./asset.js";
 import { toLinear } from "./texture.js";
 

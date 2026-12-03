@@ -11,7 +11,7 @@
   ],
   "references": [
     {
-      "path": "../cane-ts/cane-core-v2"
+      "path": "../cane-ts/cane-core"
     }
   ]
 }

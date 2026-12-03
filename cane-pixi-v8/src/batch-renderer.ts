@@ -8,6 +8,7 @@ import {
   RendererType,
   Shader,
   State,
+  UniformGroup,
   compileHighShaderGl,
   compileHighShaderGpuProgram,
   fragmentGlTemplate,
@@ -21,10 +22,8 @@ import {
   roundPixelsBitGl,
   type Batch,
   type BatchableMeshElement,
-  type BatchableQuadElement,
   type BLEND_MODES,
   type CanvasRenderer,
-  type CrossPlatformCanvasRenderingContext2D,
   type HighShaderBit,
   type InstructionSet,
   type Matrix,
@@ -35,18 +34,18 @@ import {
   type WebGPURenderer,
   type WebGLRenderer,
 } from "pixi.js";
-import type { CanePixiBatchSourceV1, CanePixiBatchView } from "./batch-view.js";
-import { caneTextureBitV1, FLAG_LINEAR_BLEND_V1 } from "./color-shader.js";
-import { CanePixiLinearPassV1 } from "./linear-pass.js";
+import type { BatchSource, CaneView } from "./view.js";
+import { caneTextureBit, FLAG_LINEAR_BLEND } from "./color-shader.js";
+import { CaneLinearPass } from "./linear-pass.js";
 
-export const CANE_PIXI_BATCHER_NAME_V1 = "cane-v1";
-export const CANE_PIXI_LIGHT_BATCHER_NAME_V1 = "cane-v1-light";
-export const CANE_PIXI_FALLBACK_TEXTURES_PER_BATCH_V1 = 8;
-export const CANE_PIXI_LIGHT_VERTEX_STRIDE_BYTES_V1 = 36;
-export const CANE_PIXI_VERTEX_STRIDE_BYTES_V1 = 40;
+export const CANE_PIXI_BATCHER_NAME = "cane";
+export const CANE_PIXI_LIGHT_BATCHER_NAME = "cane-light";
+export const CANE_PIXI_FALLBACK_TEXTURES_PER_BATCH = 8;
+export const CANE_PIXI_LIGHT_VERTEX_STRIDE_BYTES = 24;
+export const CANE_PIXI_VERTEX_STRIDE_BYTES = 28;
 
 /** Pixi's maintained Canvas backend is supported as a documented downgrade. */
-export const CANE_PIXI_CANVAS_CAPABILITIES_V1 = Object.freeze({
+export const CANE_PIXI_CANVAS_CAPABILITIES = Object.freeze({
   available: true,
   regionAndMeshGeometry: true,
   clipping: true,
@@ -58,244 +57,154 @@ export const CANE_PIXI_CANVAS_CAPABILITIES_V1 = Object.freeze({
 } as const);
 
 const FLAG_TWO_COLOR = 1;
-const FLAG_TEXTURE_LINEAR = 2;
 const FLAG_TEXTURE_PREMULTIPLIED = 4;
 const FLAG_OUTPUT_STRAIGHT = 8;
 
-const EMPTY_FLOAT_BUFFER = new Float32Array(1);
-const EMPTY_INDEX_BUFFER = new Uint32Array(1);
-
-/** One-color geometry: position, UV, light RGBA, texture id + packed flags. */
-export class CanePixiLightBatchGeometryV1 extends Geometry {
-  constructor() {
-    const attributeBuffer = new Buffer({
-      data: EMPTY_FLOAT_BUFFER,
-      label: "cane-v1-light-batch-attributes",
-      usage: BufferUsage.VERTEX | BufferUsage.COPY_DST,
-      shrinkToFit: false,
-    });
-    const indexBuffer = new Buffer({
-      data: EMPTY_INDEX_BUFFER,
-      label: "cane-v1-light-batch-indices",
+/** Both vertex layouts share one builder; `light` drops the dark-color word. */
+function batchGeometryLayout(light: boolean) {
+  const name = light ? "cane-light-batch" : "cane-batch";
+  const stride = light ? CANE_PIXI_LIGHT_VERTEX_STRIDE_BYTES : CANE_PIXI_VERTEX_STRIDE_BYTES;
+  const buffer = new Buffer({
+    data: new Float32Array(1),
+    label: `${name}-attributes`,
+    usage: BufferUsage.VERTEX | BufferUsage.COPY_DST,
+    shrinkToFit: false,
+  });
+  const at = (format: "float32x2" | "unorm8x4" | "uint16x2", offset: number) => ({ buffer, format, stride, offset });
+  return {
+    attributes: {
+      aPosition: at("float32x2", 0),
+      aUV: at("float32x2", 8),
+      // The one-color layout keeps aLight at 20 so it never matches Pixi's
+      // default 24-byte BatchGeometry: Pixi v8's WebGPU pipeline cache keys
+      // layouts by offsets/formats, not by attribute name.
+      aLight: at("unorm8x4", light ? 20 : 16),
+      ...(light ? {} : { aDarkAndFlags: at("unorm8x4", 20) }),
+      aTextureIdAndRound: at("uint16x2", light ? 16 : 24),
+    },
+    indexBuffer: new Buffer({
+      data: new Uint32Array(1),
+      label: `${name}-indices`,
       usage: BufferUsage.INDEX | BufferUsage.COPY_DST,
       shrinkToFit: false,
-    });
+    }),
+  };
+}
 
-    super({
-      attributes: {
-        aCaneSampling: {
-          buffer: attributeBuffer, format: "float32x3", stride: CANE_PIXI_LIGHT_VERTEX_STRIDE_BYTES_V1, offset: 24,
-        },
-        aPosition: {
-          buffer: attributeBuffer,
-          format: "float32x2",
-          stride: CANE_PIXI_LIGHT_VERTEX_STRIDE_BYTES_V1,
-          offset: 0,
-        },
-        aUV: {
-          buffer: attributeBuffer,
-          format: "float32x2",
-          stride: CANE_PIXI_LIGHT_VERTEX_STRIDE_BYTES_V1,
-          offset: 8,
-        },
-        aLight: {
-          buffer: attributeBuffer,
-          format: "unorm8x4",
-          stride: CANE_PIXI_LIGHT_VERTEX_STRIDE_BYTES_V1,
-          // Keep the physical layout distinct from Pixi's default 24-byte
-          // BatchGeometry. Pixi v8's WebGPU pipeline cache keys layouts by
-          // offsets/formats rather than semantic attribute names, so an
-          // identical aColor-shaped layout can make the two batchers reuse an
-          // incompatible `aColor`/`aLight` buffer-name binding.
-          offset: 20,
-        },
-        aTextureIdAndRound: {
-          buffer: attributeBuffer,
-          format: "uint16x2",
-          stride: CANE_PIXI_LIGHT_VERTEX_STRIDE_BYTES_V1,
-          offset: 16,
-        },
-      },
-      indexBuffer,
-    });
+/** One-color geometry: position, UV, light RGBA, texture id + packed flags. */
+export class CaneLightBatchGeometry extends Geometry {
+  constructor() {
+    super(batchGeometryLayout(true));
   }
 }
 
 /**
  * Interleaved batch geometry: position, UV, light RGBA, dark RGB + flags,
- * Pixi's texture-id/round-pixels pair, and sampling metadata (40 bytes).
+ * Texture ID plus packed round-pixel/sampling flags (28 bytes).
  */
-export class CanePixiBatchGeometryV1 extends Geometry {
+export class CaneBatchGeometry extends Geometry {
   constructor() {
-    const attributeBuffer = new Buffer({
-      data: EMPTY_FLOAT_BUFFER,
-      label: "cane-v1-batch-attributes",
-      usage: BufferUsage.VERTEX | BufferUsage.COPY_DST,
-      shrinkToFit: false,
-    });
-    const indexBuffer = new Buffer({
-      data: EMPTY_INDEX_BUFFER,
-      label: "cane-v1-batch-indices",
-      usage: BufferUsage.INDEX | BufferUsage.COPY_DST,
-      shrinkToFit: false,
-    });
-
-    super({
-      attributes: {
-        aCaneSampling: {
-          buffer: attributeBuffer, format: "float32x3", stride: CANE_PIXI_VERTEX_STRIDE_BYTES_V1, offset: 28,
-        },
-        aPosition: {
-          buffer: attributeBuffer,
-          format: "float32x2",
-          stride: CANE_PIXI_VERTEX_STRIDE_BYTES_V1,
-          offset: 0,
-        },
-        aUV: {
-          buffer: attributeBuffer,
-          format: "float32x2",
-          stride: CANE_PIXI_VERTEX_STRIDE_BYTES_V1,
-          offset: 8,
-        },
-        aLight: {
-          buffer: attributeBuffer,
-          format: "unorm8x4",
-          stride: CANE_PIXI_VERTEX_STRIDE_BYTES_V1,
-          offset: 16,
-        },
-        aDarkAndFlags: {
-          buffer: attributeBuffer,
-          format: "unorm8x4",
-          stride: CANE_PIXI_VERTEX_STRIDE_BYTES_V1,
-          offset: 20,
-        },
-        aTextureIdAndRound: {
-          buffer: attributeBuffer,
-          format: "uint16x2",
-          stride: CANE_PIXI_VERTEX_STRIDE_BYTES_V1,
-          offset: 24,
-        },
-      },
-      indexBuffer,
-    });
+    super(batchGeometryLayout(false));
   }
 }
 
-function compileCaneGlProgramV1(options: { name: string; bits: HighShaderBit[] }): GlProgram {
-  return GlProgram.from({
-    name: options.name,
-    preferredFragmentPrecision: "highp",
-    ...compileHighShaderGl({
-      template: { vertex: `#version 300 es\n${vertexGlTemplate}`, fragment: `#version 300 es\n${fragmentGlTemplate}` },
-      bits: [globalUniformsBitGl, ...options.bits],
-    }),
-  });
-}
-
-class CanePixiBatchShaderV1 extends Shader {
+class CaneBatchShader extends Shader {
   readonly maxTextures: number;
 
-  constructor(maxTextures: number) {
-    const glProgram = compileCaneGlProgramV1({
-      name: "cane-v1-batch",
-      bits: [
-        caneTintBitGl,
-        caneTextureBitV1(maxTextures, false, false),
-        roundPixelsBitGl,
-      ],
-    });
-    const gpuProgram = compileHighShaderGpuProgram({
-      name: "cane-v1-batch",
-      bits: [
-        caneTintBit,
-        caneTextureBitV1(maxTextures, false, true),
-        roundPixelsBit,
-      ],
-    });
+  constructor(maxTextures: number, light: boolean, gpuTextures: number) {
+    const name = light ? "cane-light-batch" : "cane-batch";
     super({
-      glProgram,
-      gpuProgram,
-      resources: {
-        batchSamplers: getBatchSamplersUniformGroup(maxTextures),
-      },
+      glProgram: GlProgram.from({
+        name,
+        preferredFragmentPrecision: "highp",
+        ...compileHighShaderGl({
+          template: { vertex: `#version 300 es\n${vertexGlTemplate}`, fragment: `#version 300 es\n${fragmentGlTemplate}` },
+          bits: [globalUniformsBitGl, createTintBitGl(light), caneTextureBit(maxTextures, light, false), roundPixelsBitGl],
+        }),
+      }),
+      gpuProgram: compileHighShaderGpuProgram({
+        name,
+        bits: [createTintBitGpu(light), caneTextureBit(gpuTextures, light, true), roundPixelsBit],
+      }),
+      // Pixi's GL uniform-sync cache omits array length from its key. A
+      // one-sampler group named uTextures would poison later multi-sampler
+      // uploads (including Pixi sprites), leaving every sampler on unit zero.
+      resources: { batchSamplers: maxTextures === 1
+        ? new UniformGroup({ uCaneSingleTexture: { value: 0, type: "i32" } }, { isStatic: true })
+        : getBatchSamplersUniformGroup(maxTextures) },
     });
     this.maxTextures = maxTextures;
   }
 }
 
-class CanePixiLightBatchShaderV1 extends Shader {
-  readonly maxTextures: number;
-
-  constructor(maxTextures: number) {
-    const glProgram = compileCaneGlProgramV1({
-      name: "cane-v1-light-batch",
-      bits: [
-        caneLightTintBitGl,
-        caneTextureBitV1(maxTextures, true, false),
-        roundPixelsBitGl,
-      ],
-    });
-    const gpuProgram = compileHighShaderGpuProgram({
-      name: "cane-v1-light-batch",
-      bits: [
-        caneLightTintBit,
-        caneTextureBitV1(maxTextures, true, true),
-        roundPixelsBit,
-      ],
-    });
-    super({
-      glProgram,
-      gpuProgram,
-      resources: {
-        batchSamplers: getBatchSamplersUniformGroup(maxTextures),
-      },
-    });
-    this.maxTextures = maxTextures;
-  }
-}
-
-let sharedShader: CanePixiBatchShaderV1 | null = null;
-let sharedLightShader: CanePixiLightBatchShaderV1 | null = null;
-let detectedMaxTexturesPerBatch: number | null = null;
+const sharedShaders = new Map<number, CaneBatchShader>();
+let detectedMaxTexturesPerBatch = 0;
 
 /**
  * Pixi custom batchers are constructed without a Renderer argument. Use the
  * same cached WebGL capability probe as Pixi/Spine and retain a conservative
  * fallback for WebGPU-only or restricted browser environments.
  */
-export function getCanePixiMaxTexturesPerBatchV1(): number {
-  if (detectedMaxTexturesPerBatch !== null) return detectedMaxTexturesPerBatch;
-  try {
-    const detected = getMaxTexturesPerBatch();
-    detectedMaxTexturesPerBatch = Number.isSafeInteger(detected) && detected > 0
-      ? Math.min(detected, 0xffff)
-      : CANE_PIXI_FALLBACK_TEXTURES_PER_BATCH_V1;
-  } catch {
-    detectedMaxTexturesPerBatch = CANE_PIXI_FALLBACK_TEXTURES_PER_BATCH_V1;
+export function getCaneMaxTexturesPerBatch(): number {
+  if (detectedMaxTexturesPerBatch === 0) {
+    detectedMaxTexturesPerBatch = CANE_PIXI_FALLBACK_TEXTURES_PER_BATCH;
+    try {
+      const detected = getMaxTexturesPerBatch();
+      if (Number.isSafeInteger(detected) && detected > 0) detectedMaxTexturesPerBatch = Math.min(detected, 0xffff);
+    } catch { /* keep the fallback */ }
   }
   return detectedMaxTexturesPerBatch;
 }
 
-export class CanePixiLightBatcherV1 extends Batcher {
-  static readonly extension = {
-    type: [ExtensionType.Batcher],
-    name: CANE_PIXI_LIGHT_BATCHER_NAME_V1,
-  } as const;
+const colorByte = (value: number): number => Math.min(255, Math.max(0, Math.round(value)));
+const wrapCode = (value: string | undefined): number => value === "repeat" ? 1 : value === "mirror-repeat" ? 2 : 0;
 
-  readonly name = CANE_PIXI_LIGHT_BATCHER_NAME_V1;
-  readonly geometry = new CanePixiLightBatchGeometryV1();
-  readonly vertexSize = CANE_PIXI_LIGHT_VERTEX_STRIDE_BYTES_V1 / 4;
-  shader: CanePixiLightBatchShaderV1;
+abstract class CaneBatcherBase extends Batcher {
+  readonly name: string;
+  readonly geometry: Geometry;
+  readonly vertexSize: number;
+  readonly #light: boolean;
+  gpuTextures = 1;
+  #shaderTextures = 1;
+  #destroyed = false;
 
-  constructor() {
-    const maxTextures = getCanePixiMaxTexturesPerBatchV1();
-    super({
-      maxTextures,
-      attributesInitialSize: 256 * (CANE_PIXI_LIGHT_VERTEX_STRIDE_BYTES_V1 / 4),
-      indicesInitialSize: 384,
-    });
-    sharedLightShader ??= new CanePixiLightBatchShaderV1(maxTextures);
-    this.shader = sharedLightShader;
+  constructor(light: boolean) {
+    const maxTextures = getCaneMaxTexturesPerBatch();
+    const vertexSize = (light ? CANE_PIXI_LIGHT_VERTEX_STRIDE_BYTES : CANE_PIXI_VERTEX_STRIDE_BYTES) / 4;
+    super({ maxTextures, attributesInitialSize: 256 * vertexSize, indicesInitialSize: 384 });
+    this.#light = light;
+    this.name = light ? CANE_PIXI_LIGHT_BATCHER_NAME : CANE_PIXI_BATCHER_NAME;
+    this.geometry = light ? new CaneLightBatchGeometry() : new CaneBatchGeometry();
+    this.vertexSize = vertexSize;
+  }
+
+  get shader(): Shader {
+    if (this.#destroyed) return null as unknown as Shader;
+    // Specialize code, not batch capacity: all textures still coalesce up to
+    // Pixi's device limit. Power-of-two variants bound the shared program cache.
+    const count = Math.min(this.maxTextures, 2 ** Math.ceil(Math.log2(this.#shaderTextures)));
+    const key = this.gpuTextures * 0x20000 + count * 2 + +this.#light;
+    let shader = sharedShaders.get(key);
+    if (shader === undefined) sharedShaders.set(key, shader = new CaneBatchShader(count, this.#light, this.gpuTextures));
+    return shader;
+  }
+
+  override begin(): void {
+    super.begin();
+    this.#shaderTextures = 1;
+  }
+
+  override break(instructionSet: InstructionSet): void {
+    const start = this.batchIndex;
+    super.break(instructionSet);
+    for (let index = start; index < this.batchIndex; index += 1) {
+      const batch = this.batches[index]!;
+      // Our shader premultiplies its output even for straight-alpha textures.
+      // Undo Pixi's texture-based blend substitution to avoid multiplying twice.
+      if (batch.blendMode === "normal-npm") batch.blendMode = "normal";
+      else if (batch.blendMode === "screen-npm") batch.blendMode = "screen";
+      this.#shaderTextures = Math.max(this.#shaderTextures, batch.textures.count);
+    }
   }
 
   override packAttributes(
@@ -305,188 +214,109 @@ export class CanePixiLightBatcherV1 extends Batcher {
     index: number,
     textureId: number,
   ): void {
-    const element = batchable as CanePixiBatchElementV1;
-    const transform = element.transform;
-    const positions = element.positions;
-    const uvs = element.uvs;
+    const element = batchable as CaneBatchElement;
+    const light = this.#light;
+    const size = this.vertexSize;
+    const { a, b, c, d, tx, ty } = element.transform;
     const source = element.source;
-    const groupColorAlpha = element.renderable.groupColorAlpha;
-    const groupRed = groupColorAlpha & 0xff;
-    const groupGreen = (groupColorAlpha >>> 8) & 0xff;
-    const groupBlue = (groupColorAlpha >>> 16) & 0xff;
-    const groupAlpha = (groupColorAlpha >>> 24) & 0xff;
-    const light = source.lightRgb;
-    const lightPacked = packRgbaBytes(
-      multiplyColorByte(light[0], groupRed),
-      multiplyColorByte(light[1], groupGreen),
-      multiplyColorByte(light[2], groupBlue),
-      clampByte(Math.round(source.alpha * groupAlpha)),
-    );
+    const positions = source.draw.vertices;
+    const uvs = source.draw.uvs;
+    const group = element.renderable.groupColorAlpha;
+    const pack = (rgb: Float32Array, alpha: number): number => (
+      colorByte(rgb[0]! * (group & 0xff))
+      | (colorByte(rgb[1]! * ((group >>> 8) & 0xff)) << 8)
+      | (colorByte(rgb[2]! * ((group >>> 16) & 0xff)) << 16)
+      | (alpha << 24)) >>> 0;
     const flags = source.materialFlags
-      | (element.renderable.blendColorSpace === "linear" ? FLAG_LINEAR_BLEND_V1 : 0)
+      | (element.renderable.blendColorSpace === "linear" ? FLAG_LINEAR_BLEND : 0)
       | (element.blendMode === "add-npm" ? FLAG_OUTPUT_STRAIGHT : 0);
-    const roundAndFlags = (element.roundPixels & 1) | (flags << 1);
-    const textureIdAndRound = (textureId << 16) | (roundAndFlags & 0xffff);
-    const end = element.attributeOffset + element.attributeSize;
+    const lightPacked = pack(source.draw.light, Math.min(255, Math.max(0, Math.round(source.draw.light[3]! * (group >>> 24)))));
+    const style = source.texture.source.style;
+    const sampling = (style.minFilter === "linear" ? 1 : 0) | (style.magFilter === "linear" ? 2 : 0)
+      | (wrapCode(style.addressModeU) << 2) | (wrapCode(style.addressModeV) << 4);
+    // Bit 0 rounds pixels, bits 1–5 carry light-layout color flags, bits 6–11 sample settings.
+    const packed = (textureId << 16) | (element.roundPixels & 1) | (sampling << 6);
+    const first = light ? packed | (flags << 1) : lightPacked;
+    const second = light ? lightPacked : pack(source.draw.dark, flags);
 
-    for (let vertex = element.attributeOffset; vertex < end; vertex += 1) {
-      const component = vertex * 2;
-      const x = positions[component] ?? 0;
-      const y = -(positions[component + 1] ?? 0);
-      float32View[index] = transform.a * x + transform.c * y + transform.tx;
-      float32View[index + 1] = transform.d * y + transform.b * x + transform.ty;
-      float32View[index + 2] = uvs[component] ?? 0;
-      float32View[index + 3] = uvs[component + 1] ?? 0;
-      uint32View[index + 4] = textureIdAndRound;
-      uint32View[index + 5] = lightPacked;
-      writeSamplingV1(float32View, index + 6, source.texture);
-      index += this.vertexSize;
+    for (let offset = 0; offset < source.vertexCount * 2; offset += 2) {
+      const x = positions[offset] as number;
+      const y = -(positions[offset + 1] as number);
+      float32View[index] = a * x + c * y + tx;
+      float32View[index + 1] = d * y + b * x + ty;
+      float32View[index + 2] = uvs[offset] as number;
+      float32View[index + 3] = uvs[offset + 1] as number;
+      uint32View[index + 4] = first;
+      uint32View[index + 5] = second;
+      if (!light) uint32View[index + 6] = packed;
+      index += size;
     }
   }
 
-  override packQuadAttributes(
-    element: BatchableQuadElement,
-    _float32View: Float32Array,
-    _uint32View: Uint32Array,
-    _index: number,
-    _textureId: number,
-  ): void {
-    throw new TypeError(`Cane light batch element '${String(element)}' cannot use quad packing.`);
+  override packQuadAttributes(): void {
+    // Elements always use indexed triangle packing.
   }
 
   override destroy(): void {
-    this.shader = null as unknown as CanePixiLightBatchShaderV1;
+    // The shader is shared by every batcher of this family.
+    this.#destroyed = true;
     super.destroy();
   }
 }
 
-export class CanePixiBatcherV1 extends Batcher {
+export class CaneLightBatcher extends CaneBatcherBase {
   static readonly extension = {
     type: [ExtensionType.Batcher],
-    name: CANE_PIXI_BATCHER_NAME_V1,
+    name: CANE_PIXI_LIGHT_BATCHER_NAME,
   } as const;
 
-  readonly name = CANE_PIXI_BATCHER_NAME_V1;
-  readonly geometry = new CanePixiBatchGeometryV1();
-  readonly vertexSize = CANE_PIXI_VERTEX_STRIDE_BYTES_V1 / 4;
-  shader: CanePixiBatchShaderV1;
-
   constructor() {
-    const maxTextures = getCanePixiMaxTexturesPerBatchV1();
-    super({
-      maxTextures,
-      attributesInitialSize: 256 * (CANE_PIXI_VERTEX_STRIDE_BYTES_V1 / 4),
-      indicesInitialSize: 384,
-    });
-    sharedShader ??= new CanePixiBatchShaderV1(maxTextures);
-    this.shader = sharedShader;
-  }
-
-  override packAttributes(
-    batchable: BatchableMeshElement,
-    float32View: Float32Array,
-    uint32View: Uint32Array,
-    index: number,
-    textureId: number,
-  ): void {
-    const element = batchable as CanePixiBatchElementV1;
-    const transform = element.transform;
-    const positions = element.positions;
-    const uvs = element.uvs;
-    const source = element.source;
-    const groupColorAlpha = element.renderable.groupColorAlpha;
-    const groupRed = groupColorAlpha & 0xff;
-    const groupGreen = (groupColorAlpha >>> 8) & 0xff;
-    const groupBlue = (groupColorAlpha >>> 16) & 0xff;
-    const groupAlpha = (groupColorAlpha >>> 24) & 0xff;
-    const light = source.lightRgb;
-    const dark = source.darkRgb;
-    const lightPacked = packRgbaBytes(
-      multiplyColorByte(light[0], groupRed),
-      multiplyColorByte(light[1], groupGreen),
-      multiplyColorByte(light[2], groupBlue),
-      clampByte(Math.round(source.alpha * groupAlpha)),
-    );
-    const outputFlags = source.materialFlags
-      | (element.renderable.blendColorSpace === "linear" ? FLAG_LINEAR_BLEND_V1 : 0)
-      | (element.blendMode === "add-npm" ? FLAG_OUTPUT_STRAIGHT : 0);
-    const darkPacked = packRgbaBytes(
-      multiplyColorByte(dark[0], groupRed),
-      multiplyColorByte(dark[1], groupGreen),
-      multiplyColorByte(dark[2], groupBlue),
-      outputFlags,
-    );
-    const textureIdAndRound = (textureId << 16) | (element.roundPixels & 0xffff);
-    const end = element.attributeOffset + element.attributeSize;
-
-    for (let vertex = element.attributeOffset; vertex < end; vertex += 1) {
-      const component = vertex * 2;
-      const x = positions[component] ?? 0;
-      const y = -(positions[component + 1] ?? 0);
-      float32View[index] = transform.a * x + transform.c * y + transform.tx;
-      float32View[index + 1] = transform.d * y + transform.b * x + transform.ty;
-      float32View[index + 2] = uvs[component] ?? 0;
-      float32View[index + 3] = uvs[component + 1] ?? 0;
-      uint32View[index + 4] = lightPacked;
-      uint32View[index + 5] = darkPacked;
-      uint32View[index + 6] = textureIdAndRound;
-      writeSamplingV1(float32View, index + 7, source.texture);
-      index += this.vertexSize;
-    }
-  }
-
-  override packQuadAttributes(
-    element: BatchableQuadElement,
-    _float32View: Float32Array,
-    _uint32View: Uint32Array,
-    _index: number,
-    _textureId: number,
-  ): void {
-    throw new TypeError(`Cane batch element '${String(element)}' cannot use quad packing.`);
-  }
-
-  override destroy(): void {
-    this.shader = null as unknown as CanePixiBatchShaderV1;
-    super.destroy();
+    super(true);
   }
 }
 
-class CanePixiBatchElementV1 implements BatchableMeshElement {
+export class CaneBatcher extends CaneBatcherBase {
+  static readonly extension = {
+    type: [ExtensionType.Batcher],
+    name: CANE_PIXI_BATCHER_NAME,
+  } as const;
+
+  constructor() {
+    super(false);
+  }
+}
+
+class CaneBatchElement implements BatchableMeshElement {
   readonly topology: Topology = "triangle-list";
   readonly packAsQuad = false;
   readonly indexOffset = 0;
   readonly attributeOffset = 0;
-  readonly renderable: CanePixiBatchView;
-  source: CanePixiBatchSourceV1;
-  texture: Texture;
-  blendMode: BLEND_MODES;
-  roundPixels: 0 | 1;
+  readonly renderable: CaneView;
+  source!: BatchSource;
+  texture!: Texture;
+  blendMode!: BLEND_MODES;
+  roundPixels!: 0 | 1;
   _textureId = 0;
   _attributeStart = 0;
   _indexStart = 0;
   _batcher!: Batcher;
   _batch!: Batch;
 
-  constructor(renderable: CanePixiBatchView, source: CanePixiBatchSourceV1) {
+  constructor(renderable: CaneView, source: BatchSource) {
     this.renderable = renderable;
-    this.source = source;
-    this.texture = source.texture;
-    this.blendMode = effectiveBlendMode(renderable, source);
-    this.roundPixels = renderable._roundPixels;
+    this.sync(source);
   }
 
   get batcherName(): string {
-    return (this.source.materialFlags & FLAG_TWO_COLOR) !== 0
-      ? CANE_PIXI_BATCHER_NAME_V1
-      : CANE_PIXI_LIGHT_BATCHER_NAME_V1;
+    return (this.source.materialFlags & FLAG_TWO_COLOR) !== 0 ? CANE_PIXI_BATCHER_NAME : CANE_PIXI_LIGHT_BATCHER_NAME;
   }
 
   get positions(): number[] | Float32Array {
-    return this.source.worldVerticesXy as number[];
+    return this.source.draw.vertices;
   }
 
   get uvs(): number[] | Float32Array {
-    return this.source.uvs as number[];
+    return this.source.draw.uvs;
   }
 
   get indices(): number[] | Uint32Array {
@@ -498,64 +328,56 @@ class CanePixiBatchElementV1 implements BatchableMeshElement {
   }
 
   get attributeSize(): number {
-    return this.source.worldVerticesXy.length / 2;
+    return this.source.vertexCount;
   }
 
   get indexSize(): number {
-    return this.source.indices.length;
+    return this.source.indexCount;
   }
 
-  sync(source: CanePixiBatchSourceV1): void {
+  sync(source: BatchSource): void {
     this.source = source;
     this.texture = source.texture;
     this.blendMode = effectiveBlendMode(this.renderable, source);
     this.roundPixels = this.renderable._roundPixels;
   }
-
-  destroy(): void {
-    this._batcher = null as unknown as Batcher;
-    this._batch = null as unknown as Batch;
-  }
 }
 
-class CanePixiGpuDataV1 {
+class CaneGpuData {
   structureVersion = -1;
-  readonly elements: CanePixiBatchElementV1[] = [];
-  readonly elementsBySource = new Map<CanePixiBatchSourceV1, CanePixiBatchElementV1>();
+  elements: CaneBatchElement[] = [];
+  readonly slots: (CaneBatchElement | undefined)[] = [];
 
   destroy(): void {
-    for (const element of this.elementsBySource.values()) element.destroy();
-    this.elementsBySource.clear();
-    this.elements.length = 0;
+    this.slots.length = 0;
+    this.elements = [];
   }
 }
 
-export class CanePixiBatchPipeV1 implements RenderPipe<CanePixiBatchView> {
+export class CaneBatchPipe implements RenderPipe<CaneView> {
   static readonly extension = {
     type: [ExtensionType.WebGLPipes, ExtensionType.WebGPUPipes],
-    name: CANE_PIXI_BATCHER_NAME_V1,
+    name: CANE_PIXI_BATCHER_NAME,
   } as const;
 
   readonly #renderer: Renderer;
   readonly #preparedWebGpuBatchers = new Set<Batcher>();
-  readonly #linearPass: CanePixiLinearPassV1;
+  readonly #linearPass: CaneLinearPass;
 
   constructor(renderer: Renderer) {
     this.#renderer = renderer;
-    this.#linearPass = new CanePixiLinearPassV1(renderer);
+    this.#linearPass = new CaneLinearPass(renderer);
   }
 
-  validateRenderable(view: CanePixiBatchView): boolean {
+  validateRenderable(view: CaneView): boolean {
     const data = this.#gpuData(view);
-    if (data.structureVersion !== view.structureVersion
-      || data.elements.length !== view.activeBatchSources.length) return true;
-
-    for (let index = 0; index < data.elements.length; index += 1) {
-      const element = data.elements[index];
-      const source = view.activeBatchSources[index];
-      if (element === undefined || source === undefined || element.source !== source) return true;
-      const nextBlend = effectiveBlendMode(view, source);
-      if (element.blendMode !== nextBlend) return true;
+    const elements = data.elements;
+    const sources = view.sources;
+    if (data.structureVersion !== view.structureVersion || elements.length !== sources.length) return true;
+    for (let index = 0; index < elements.length; index += 1) {
+      const element = elements[index] as CaneBatchElement;
+      const source = sources[index] as BatchSource;
+      if (element.source !== source || element.blendMode !== effectiveBlendMode(view, source)) return true;
       if (element.texture !== source.texture) {
         if (!element._batcher.checkAndUpdateTexture(element, source.texture)) return true;
         element.texture = source.texture;
@@ -564,26 +386,43 @@ export class CanePixiBatchPipeV1 implements RenderPipe<CanePixiBatchView> {
     return false;
   }
 
-  addRenderable(view: CanePixiBatchView, instructionSet: InstructionSet): void {
-    if (this.#renderer.type === RendererType.WEBGL && (this.#renderer as WebGLRenderer).context.webGLVersion < 2) {
+  addRenderable(view: CaneView, instructionSet: InstructionSet): void {
+    const renderer = this.#renderer;
+    if (renderer.type === RendererType.WEBGL && (renderer as WebGLRenderer).context.webGLVersion < 2) {
       throw new Error("Cane's exact color batch path requires WebGL2 or WebGPU.");
     }
     const data = this.#gpuData(view);
-    this.#syncStructure(data, view);
-    const batchPipe = this.#renderer.renderPipes.batch;
-    if (view.blendColorSpace === "linear") {
+    data.elements.length = view.sources.length;
+    for (let i = 0; i < view.sources.length; i++) {
+      const source = view.sources[i]!;
+      const element = data.slots[source.draw.slot] ??= new CaneBatchElement(view, source);
+      element.sync(source);
+      data.elements[i] = element;
+    }
+    data.structureVersion = view.structureVersion;
+    const batchPipe = renderer.renderPipes.batch;
+    const linear = view.blendColorSpace === "linear";
+    const mark = (action: string): void => {
+      if (!linear) return;
       batchPipe.break(instructionSet);
-      instructionSet.add({ renderPipeId: "cane-v1", action: "begin-linear", canBundle: false });
+      instructionSet.add({ renderPipeId: "cane", action, canBundle: false } as never);
+    };
+    mark("begin-linear");
+    for (const element of data.elements) batchPipe.addToBatch(element, instructionSet);
+    mark("end-linear");
+    // Pixi's WebGPU batch adaptor binds geometry before its first pipeline
+    // lookup, so a custom batcher's layout key is still zero and can alias
+    // another batcher's attribute-name cache. One official lookup primes it.
+    if (renderer.type === RendererType.WEBGPU) {
+      for (const { _batcher: batcher } of data.elements) {
+        if (this.#preparedWebGpuBatchers.has(batcher)) continue;
+        // Pixi caches texture bind groups by resources alone. Match its complete
+        // texture layout so a shared texture can cross Cane and ordinary batches.
+        (batcher as CaneBatcherBase).gpuTextures = (renderer as WebGPURenderer).limits.maxBatchableTextures;
+        (renderer as WebGPURenderer).pipeline.getPipeline(batcher.geometry, batcher.shader.gpuProgram, State.default2d);
+        this.#preparedWebGpuBatchers.add(batcher);
+      }
     }
-    for (let index = 0; index < data.elements.length; index += 1) {
-      const element = data.elements[index];
-      if (element !== undefined) batchPipe.addToBatch(element, instructionSet);
-    }
-    if (view.blendColorSpace === "linear") {
-      batchPipe.break(instructionSet);
-      instructionSet.add({ renderPipeId: "cane-v1", action: "end-linear", canBundle: false });
-    }
-    this.#prepareWebGpuLayouts(data.elements);
   }
 
   execute(instruction: { action?: string }): void {
@@ -591,13 +430,11 @@ export class CanePixiBatchPipeV1 implements RenderPipe<CanePixiBatchView> {
     else if (instruction.action === "end-linear") this.#linearPass.end();
   }
 
-  updateRenderable(view: CanePixiBatchView): void {
-    const data = this.#gpuData(view);
-    for (let index = 0; index < data.elements.length; index += 1) {
-      const element = data.elements[index];
-      const source = view.activeBatchSources[index];
-      if (element === undefined || source === undefined) continue;
-      element.sync(source);
+  updateRenderable(view: CaneView): void {
+    const elements = this.#gpuData(view).elements;
+    for (let index = 0; index < elements.length; index += 1) {
+      const element = elements[index] as CaneBatchElement;
+      element.sync(view.sources[index] as BatchSource);
       element._batcher.updateElement(element);
     }
   }
@@ -608,82 +445,8 @@ export class CanePixiBatchPipeV1 implements RenderPipe<CanePixiBatchView> {
     // Per-view GPU data is owned and released by ViewContainer.unload().
   }
 
-  /**
-   * Pixi's WebGPU batch adaptor binds geometry before its first pipeline lookup.
-   * A custom batcher's private layout key is therefore still zero and can alias
-   * another batcher's attribute-name cache (for example aLight vs aColor).
-   * An official pipeline lookup primes that key once before execution.
-   */
-  #prepareWebGpuLayouts(elements: readonly CanePixiBatchElementV1[]): void {
-    if (this.#renderer.type !== RendererType.WEBGPU) return;
-    const renderer = this.#renderer as WebGPURenderer;
-    for (const element of elements) {
-      const batcher = element._batcher;
-      if (this.#preparedWebGpuBatchers.has(batcher)) continue;
-      renderer.pipeline.getPipeline(
-        batcher.geometry,
-        batcher.shader.gpuProgram,
-        State.default2d,
-      );
-      this.#preparedWebGpuBatchers.add(batcher);
-    }
-  }
-
-  #gpuData(view: CanePixiBatchView): CanePixiGpuDataV1 {
-    const existing = view._gpuData[this.#renderer.uid];
-    if (existing !== undefined) return existing;
-    const created = new CanePixiGpuDataV1();
-    view._gpuData[this.#renderer.uid] = created;
-    return created;
-  }
-
-  #syncStructure(data: CanePixiGpuDataV1, view: CanePixiBatchView): void {
-    if (data.structureVersion === view.structureVersion
-      && data.elements.length === view.activeBatchSources.length) {
-      for (let index = 0; index < data.elements.length; index += 1) {
-        const element = data.elements[index];
-        const source = view.activeBatchSources[index];
-        if (element !== undefined && source !== undefined) element.sync(source);
-      }
-      return;
-    }
-    for (const [source, element] of data.elementsBySource) {
-      if (source.cached) continue;
-      element.destroy();
-      data.elementsBySource.delete(source);
-    }
-    if (data.elements.length === view.activeBatchSources.length) {
-      let sameOrder = true;
-      for (let index = 0; index < data.elements.length; index += 1) {
-        if (data.elements[index]?.source !== view.activeBatchSources[index]) {
-          sameOrder = false;
-          break;
-        }
-      }
-      if (sameOrder) {
-        for (let index = 0; index < data.elements.length; index += 1) {
-          const element = data.elements[index];
-          const source = view.activeBatchSources[index];
-          if (element !== undefined && source !== undefined) element.sync(source);
-        }
-        data.structureVersion = view.structureVersion;
-        return;
-      }
-    }
-    data.elements.length = view.activeBatchSources.length;
-    for (let index = 0; index < view.activeBatchSources.length; index += 1) {
-      const source = view.activeBatchSources[index];
-      if (source === undefined) continue;
-      let element = data.elementsBySource.get(source);
-      if (element === undefined) {
-        element = new CanePixiBatchElementV1(view, source);
-        data.elementsBySource.set(source, element);
-      } else {
-        element.sync(source);
-      }
-      data.elements[index] = element;
-    }
-    data.structureVersion = view.structureVersion;
+  #gpuData(view: CaneView): CaneGpuData {
+    return (view._gpuData[this.#renderer.uid] ??= new CaneGpuData()) as CaneGpuData;
   }
 }
 
@@ -693,12 +456,12 @@ export class CanePixiBatchPipeV1 implements RenderPipe<CanePixiBatchView> {
  * It preserves geometry, UVs, alpha, affine transforms, Core CPU clipping and
  * Canvas-supported blend modes. Canvas2D has no shader stage, so RGB light
  * tint, two-color dark tint and explicit linear-light conversion are omitted;
- * callers can inspect `CANE_PIXI_CANVAS_CAPABILITIES_V1` before selecting it.
+ * callers can inspect `CANE_PIXI_CANVAS_CAPABILITIES` before selecting it.
  */
-export class CanePixiCanvasPipeV1 implements RenderPipe<CanePixiBatchView> {
+export class CaneCanvasPipe implements RenderPipe<CaneView> {
   static readonly extension = {
     type: [ExtensionType.CanvasPipes],
-    name: CANE_PIXI_BATCHER_NAME_V1,
+    name: CANE_PIXI_BATCHER_NAME,
   } as const;
 
   readonly #renderer: CanvasRenderer;
@@ -707,54 +470,67 @@ export class CanePixiCanvasPipeV1 implements RenderPipe<CanePixiBatchView> {
     this.#renderer = renderer as CanvasRenderer;
   }
 
-  validateRenderable(_view: CanePixiBatchView): boolean {
+  validateRenderable(_view: CaneView): boolean {
     return false;
   }
 
-  addRenderable(view: CanePixiBatchView, instructionSet: InstructionSet): void {
+  addRenderable(view: CaneView, instructionSet: InstructionSet): void {
     this.#renderer.renderPipes.batch.break(instructionSet);
     instructionSet.add(view);
   }
 
-  updateRenderable(_view: CanePixiBatchView): void {}
+  updateRenderable(_view: CaneView): void {}
 
-  execute(view: CanePixiBatchView): void {
+  execute(view: CaneView): void {
     if (!view.isRenderable) return;
     if (view.blendColorSpace === "linear") throw new Error("Cane Linear blending requires the WebGL or WebGPU renderer; Canvas is a Gamma-only downgrade.");
     const contextSystem = this.#renderer.canvasContext;
     const context = contextSystem.activeContext;
     contextSystem.setContextTransform(view.groupTransform, view._roundPixels !== 0);
-    const groupAlpha = ((view.groupColorAlpha >>> 24) & 0xff) / 255;
+    const groupAlpha = (view.groupColorAlpha >>> 24) / 255;
 
-    for (let sourceIndex = 0; sourceIndex < view.activeBatchSources.length; sourceIndex += 1) {
-      const source = view.activeBatchSources[sourceIndex];
-      if (source === undefined || source.alpha <= 0 || groupAlpha <= 0) continue;
-      const image = canvasUtils.getCanvasSource(source.texture);
+    for (const source of view.sources) {
+      const image = source.draw.light[3]! > 0 && groupAlpha > 0 ? canvasUtils.getCanvasSource(source.texture) : null;
       if (image === null) continue;
-      const smooth = source.texture.source.style.scaleMode !== "nearest";
-      if (context[contextSystem.smoothProperty] !== smooth) {
-        context[contextSystem.smoothProperty] = smooth;
-      }
+      const textureSource = source.texture.source;
+      const smooth = textureSource.style.scaleMode !== "nearest";
+      if (context[contextSystem.smoothProperty] !== smooth) context[contextSystem.smoothProperty] = smooth;
       contextSystem.setBlendMode(effectiveBlendMode(view, source));
-      context.globalAlpha = source.alpha * groupAlpha;
-      const width = source.texture.source.pixelWidth;
-      const height = source.texture.source.pixelHeight;
-      for (let offset = 0; offset < source.indices.length; offset += 3) {
-        const i0 = source.indices[offset];
-        const i1 = source.indices[offset + 1];
-        const i2 = source.indices[offset + 2];
-        if (i0 === undefined || i1 === undefined || i2 === undefined) continue;
-        drawCanvasTextureTriangleV1(
-          context,
-          image,
-          source.worldVerticesXy,
-          source.uvs,
-          i0,
-          i1,
-          i2,
-          width,
-          height,
-        );
+      context.globalAlpha = source.draw.light[3]! * groupAlpha;
+      const width = textureSource.pixelWidth;
+      const height = textureSource.pixelHeight;
+      const { vertices: positions, uvs } = source.draw;
+      const indices = source.indices;
+      for (let offset = 0; offset < source.indexCount; offset += 3) {
+        const p0 = (indices[offset] as number) * 2;
+        const p1 = (indices[offset + 1] as number) * 2;
+        const p2 = (indices[offset + 2] as number) * 2;
+        // Affine map from the triangle's texel coordinates to its Pixi-space corners.
+        const sx0 = (uvs[p0] as number) * width, sy0 = (uvs[p0 + 1] as number) * height;
+        const sx1 = (uvs[p1] as number) * width, sy1 = (uvs[p1 + 1] as number) * height;
+        const sx2 = (uvs[p2] as number) * width, sy2 = (uvs[p2 + 1] as number) * height;
+        const dx0 = positions[p0] as number, dy0 = -(positions[p0 + 1] as number);
+        const dx1 = positions[p1] as number, dy1 = -(positions[p1 + 1] as number);
+        const dx2 = positions[p2] as number, dy2 = -(positions[p2 + 1] as number);
+        const denominator = sx0 * (sy1 - sy2) + sx1 * (sy2 - sy0) + sx2 * (sy0 - sy1);
+        if (!Number.isFinite(denominator) || Math.abs(denominator) <= Number.EPSILON) continue;
+        const solve = (v0: number, v1: number, v2: number): [number, number, number] => [
+          (v0 * (sy1 - sy2) + v1 * (sy2 - sy0) + v2 * (sy0 - sy1)) / denominator,
+          (v0 * (sx2 - sx1) + v1 * (sx0 - sx2) + v2 * (sx1 - sx0)) / denominator,
+          (v0 * (sx1 * sy2 - sx2 * sy1) + v1 * (sx2 * sy0 - sx0 * sy2) + v2 * (sx0 * sy1 - sx1 * sy0)) / denominator,
+        ];
+        const [a, c, tx] = solve(dx0, dx1, dx2);
+        const [b, d, ty] = solve(dy0, dy1, dy2);
+        context.save();
+        context.beginPath();
+        context.moveTo(dx0, dy0);
+        context.lineTo(dx1, dy1);
+        context.lineTo(dx2, dy2);
+        context.closePath();
+        context.clip();
+        context.transform(a, b, c, d, tx, ty);
+        context.drawImage(image, 0, 0, width, height);
+        context.restore();
       }
     }
     context.globalAlpha = 1;
@@ -766,472 +542,131 @@ export class CanePixiCanvasPipeV1 implements RenderPipe<CanePixiBatchView> {
 let installed = false;
 
 /** Register the Cane batcher and render pipe. Call before creating a Pixi renderer. */
-export function installCanePixiBatchRendererV1(): void {
+export function installCaneRenderer(): void {
   if (installed) return;
-  extensions.add(
-    CanePixiLightBatcherV1,
-    CanePixiBatcherV1,
-    CanePixiBatchPipeV1,
-    CanePixiCanvasPipeV1,
-  );
+  extensions.add(CaneLightBatcher, CaneBatcher, CaneBatchPipe, CaneCanvasPipe);
   installed = true;
 }
 
-function drawCanvasTextureTriangleV1(
-  context: CrossPlatformCanvasRenderingContext2D,
-  image: CanvasImageSource,
-  positions: readonly number[],
-  uvs: readonly number[],
-  i0: number,
-  i1: number,
-  i2: number,
-  textureWidth: number,
-  textureHeight: number,
-): void {
-  const p0 = i0 * 2;
-  const p1 = i1 * 2;
-  const p2 = i2 * 2;
-  const x0 = positions[p0];
-  const y0 = positions[p0 + 1];
-  const x1 = positions[p1];
-  const y1 = positions[p1 + 1];
-  const x2 = positions[p2];
-  const y2 = positions[p2 + 1];
-  const u0 = uvs[p0];
-  const v0 = uvs[p0 + 1];
-  const u1 = uvs[p1];
-  const v1 = uvs[p1 + 1];
-  const u2 = uvs[p2];
-  const v2 = uvs[p2 + 1];
-  if (x0 === undefined || y0 === undefined || x1 === undefined || y1 === undefined
-    || x2 === undefined || y2 === undefined || u0 === undefined || v0 === undefined
-    || u1 === undefined || v1 === undefined || u2 === undefined || v2 === undefined) return;
-
-  const sx0 = u0 * textureWidth;
-  const sy0 = v0 * textureHeight;
-  const sx1 = u1 * textureWidth;
-  const sy1 = v1 * textureHeight;
-  const sx2 = u2 * textureWidth;
-  const sy2 = v2 * textureHeight;
-  const dx0 = x0;
-  const dy0 = -y0;
-  const dx1 = x1;
-  const dy1 = -y1;
-  const dx2 = x2;
-  const dy2 = -y2;
-  const denominator = sx0 * (sy1 - sy2) + sx1 * (sy2 - sy0) + sx2 * (sy0 - sy1);
-  if (!Number.isFinite(denominator) || Math.abs(denominator) <= Number.EPSILON) return;
-
-  const a = (dx0 * (sy1 - sy2) + dx1 * (sy2 - sy0) + dx2 * (sy0 - sy1)) / denominator;
-  const c = (dx0 * (sx2 - sx1) + dx1 * (sx0 - sx2) + dx2 * (sx1 - sx0)) / denominator;
-  const tx = (dx0 * (sx1 * sy2 - sx2 * sy1)
-    + dx1 * (sx2 * sy0 - sx0 * sy2)
-    + dx2 * (sx0 * sy1 - sx1 * sy0)) / denominator;
-  const b = (dy0 * (sy1 - sy2) + dy1 * (sy2 - sy0) + dy2 * (sy0 - sy1)) / denominator;
-  const d = (dy0 * (sx2 - sx1) + dy1 * (sx0 - sx2) + dy2 * (sx1 - sx0)) / denominator;
-  const ty = (dy0 * (sx1 * sy2 - sx2 * sy1)
-    + dy1 * (sx2 * sy0 - sx0 * sy2)
-    + dy2 * (sx0 * sy1 - sx1 * sy0)) / denominator;
-
-  context.save();
-  context.beginPath();
-  context.moveTo(dx0, dy0);
-  context.lineTo(dx1, dy1);
-  context.lineTo(dx2, dy2);
-  context.closePath();
-  context.clip();
-  context.transform(a, b, c, d, tx, ty);
-  context.drawImage(image, 0, 0, textureWidth, textureHeight);
-  context.restore();
-}
-
-function effectiveBlendMode(view: CanePixiBatchView, source: CanePixiBatchSourceV1): BLEND_MODES {
+function effectiveBlendMode(view: CaneView, source: BatchSource): BLEND_MODES {
   const blendMode = view.groupBlendMode === "normal" ? source.blendMode : view.groupBlendMode;
   // Pixi's add-npm state provides exact source/destination alpha addition on
   // both WebGL and WebGPU. The shader emits straight RGB only for this state.
   return blendMode === "add" ? "add-npm" : blendMode;
 }
 
-function multiplyColorByte(left: number, right: number): number {
-  return Math.floor((left * right + 127) / 255);
+/** Build the two layouts from common color math; no variant branches reach the GPU. */
+function createTintBitGpu(light: boolean): HighShaderBit {
+  const flagsVarying = light
+    ? "@out @interpolate(flat) vCaneFlags: u32;"
+    : "@in aDarkAndFlags: vec4<f32>; @out vDarkAndFlags: vec4<f32>;";
+  return {
+    name: light ? "cane-light-tint" : "cane-tint",
+    vertex: {
+      header: `@in aLight: vec4<f32>; @out vLight: vec4<f32>; ${flagsVarying}`,
+      main: `vLight = aLight; ${light ? "vCaneFlags = aTextureIdAndRound.x >> 1u;" : "vDarkAndFlags = aDarkAndFlags;"}`,
+      end: /* wgsl */`
+        if ((aTextureIdAndRound.x & 1u) == 1u && aTextureIdAndRound.x != 1u) {
+          vPosition = vec4<f32>(roundPixels(vPosition.xy, globalUniforms.uResolution), vPosition.zw);
+        }
+      `,
+    },
+    fragment: {
+      header: `@in vLight: vec4<f32>; ${light ? "@in @interpolate(flat) vCaneFlags: u32;" : "@in vDarkAndFlags: vec4<f32>;"}`,
+      end: /* wgsl */`
+        let caneFlags = ${light ? "vCaneFlags" : "u32(round(vDarkAndFlags.a * 255.0))"};
+        let caneLinearBlend = (caneFlags & 16u) != 0u;
+        let caneTexturePremultiplied = (caneFlags & ${FLAG_TEXTURE_PREMULTIPLIED}u) != 0u;
+        let caneOutputStraight = (caneFlags & ${FLAG_OUTPUT_STRAIGHT}u) != 0u;
+        let caneTextureAlpha = outColor.a;
+        var caneTextureRgb = outColor.rgb;
+        if (caneTexturePremultiplied) {
+          if (caneTextureAlpha > 0.000001) {
+            caneTextureRgb /= caneTextureAlpha;
+          } else {
+            caneTextureRgb = vec3<f32>(0.0);
+          }
+        }
+        let caneLight = select(vLight.rgb, caneDecode(vLight.rgb), caneLinearBlend);
+        var caneStraight = caneTextureRgb * caneLight;
+        ${light ? "" : /* wgsl */`
+          let caneDark = select(vDarkAndFlags.rgb, caneDecode(vDarkAndFlags.rgb), caneLinearBlend);
+          if ((caneFlags & ${FLAG_TWO_COLOR}u) != 0u) {
+            caneStraight = caneDark + (caneLight - caneDark) * caneTextureRgb;
+          }
+        `}
+        caneStraight = clamp(caneStraight, vec3<f32>(0.0), vec3<f32>(1.0));
+        let caneOutputAlpha = clamp(caneTextureAlpha * vLight.a, 0.0, 1.0);
+        if (caneOutputStraight) {
+          var caneGlobalStraight = vec3<f32>(0.0);
+          if (vColor.a > 0.000001) {
+            caneGlobalStraight = vColor.rgb / vColor.a;
+            if (caneLinearBlend) { caneGlobalStraight = caneDecode(caneGlobalStraight); }
+          }
+          finalColor = vec4<f32>(caneStraight * caneGlobalStraight, caneOutputAlpha * vColor.a);
+        } else {
+          finalColor = vec4<f32>(caneStraight * caneOutputAlpha, caneOutputAlpha) * vec4<f32>(
+            select(vColor.rgb, caneDecode(${light
+              ? "select(vec3<f32>(0.0), vColor.rgb / max(vColor.a, .000001), vColor.a > .000001)"
+              : "vColor.rgb / max(vColor.a, .000001)"}) * vColor.a, caneLinearBlend), vColor.a);
+        }
+      `,
+    },
+  };
 }
 
-function clampByte(value: number): number {
-  return value < 0 ? 0 : value > 255 ? 255 : value;
-}
-
-function packRgbaBytes(red: number, green: number, blue: number, alpha: number): number {
-  return (red | (green << 8) | (blue << 16) | (alpha << 24)) >>> 0;
-}
-
-const caneLightTintBit: HighShaderBit = {
-  name: "cane-v1-light-tint",
-  vertex: {
-    header: /* wgsl */`
-      @in aLight: vec4<f32>;
-      @out vLight: vec4<f32>;
-      @out @interpolate(flat) vCaneFlags: u32;
-    `,
-    main: /* wgsl */`
-      vLight = aLight;
-      vCaneFlags = aTextureIdAndRound.x >> 1u;
-    `,
-    end: /* wgsl */`
-      if ((aTextureIdAndRound.x & 1u) == 1u && aTextureIdAndRound.x != 1u) {
-        vPosition = vec4<f32>(
-          roundPixels(vPosition.xy, globalUniforms.uResolution),
-          vPosition.zw
-        );
-      }
-    `,
-  },
-  fragment: {
-    header: /* wgsl */`
-      @in vLight: vec4<f32>;
-      @in @interpolate(flat) vCaneFlags: u32;
-
-      fn caneLightSrgbToLinear(channel: f32) -> f32 {
-        if (channel <= 0.04045) {
-          return channel / 12.92;
+function createTintBitGl(light: boolean): HighShaderBit {
+  return {
+    name: light ? "cane-light-tint-gl" : "cane-tint-gl",
+    vertex: {
+      header: /* glsl */`
+        in vec4 aLight;
+        out vec4 vLight;
+        ${light ? "flat out uint vCaneFlags;" : "in vec4 aDarkAndFlags; out vec4 vDarkAndFlags;"}
+      `,
+      main: `vLight = aLight; ${light ? "vCaneFlags = uint(aTextureIdAndRound.x + 0.5) >> 1u;" : "vDarkAndFlags = aDarkAndFlags;"}`,
+      end: /* glsl */`
+        float caneRoundAndFlags = floor(aTextureIdAndRound.x + 0.5);
+        if (mod(caneRoundAndFlags, 2.0) >= 1.0 && caneRoundAndFlags != 1.0) {
+          gl_Position.xy = roundPixels(gl_Position.xy, uResolution);
         }
-        return pow((channel + 0.055) / 1.055, 2.4);
-      }
-
-      fn caneLightLinearToSrgb(channel: f32) -> f32 {
-        if (channel <= 0.0031308) {
-          return channel * 12.92;
+      `,
+    },
+    fragment: {
+      header: `in vec4 vLight; ${light ? "flat in uint vCaneFlags;" : "in vec4 vDarkAndFlags;"}`,
+      end: /* glsl */`
+        uint caneFlags = ${light ? "vCaneFlags" : "uint(vDarkAndFlags.a * 255.0 + 0.5)"};
+        bool caneLinearBlend = caneHas(caneFlags, 16u);
+        bool caneTexturePremultiplied = caneHas(caneFlags, ${FLAG_TEXTURE_PREMULTIPLIED}u);
+        bool caneOutputStraight = caneHas(caneFlags, ${FLAG_OUTPUT_STRAIGHT}u);
+        float caneTextureAlpha = outColor.a;
+        vec3 caneTextureRgb = outColor.rgb;
+        if (caneTexturePremultiplied) {
+          if (caneTextureAlpha > 0.000001) {
+            caneTextureRgb /= caneTextureAlpha;
+          } else {
+            caneTextureRgb = vec3(0.0);
+          }
         }
-        return 1.055 * pow(channel, 1.0 / 2.4) - 0.055;
-      }
-
-      fn caneLightDecodeSrgb(value: vec3<f32>) -> vec3<f32> {
-        return vec3<f32>(
-          caneLightSrgbToLinear(value.r),
-          caneLightSrgbToLinear(value.g),
-          caneLightSrgbToLinear(value.b)
-        );
-      }
-
-      fn caneLightEncodeSrgb(value: vec3<f32>) -> vec3<f32> {
-        return vec3<f32>(
-          caneLightLinearToSrgb(value.r),
-          caneLightLinearToSrgb(value.g),
-          caneLightLinearToSrgb(value.b)
-        );
-      }
-    `,
-    end: /* wgsl */`
-      let caneLightLinearBlend = (vCaneFlags & 16u) != 0u;
-      let caneLightTexturePremultiplied = (vCaneFlags & ${FLAG_TEXTURE_PREMULTIPLIED}u) != 0u;
-      let caneLightOutputStraight = (vCaneFlags & ${FLAG_OUTPUT_STRAIGHT}u) != 0u;
-      let caneLightTextureAlpha = outColor.a;
-      var caneLightTextureRgb = outColor.rgb;
-      if (caneLightTexturePremultiplied) {
-        if (caneLightTextureAlpha > 0.000001) {
-          caneLightTextureRgb /= caneLightTextureAlpha;
+        vec3 caneLight = caneLinearBlend ? caneDecode(vLight.rgb) : vLight.rgb;
+        vec3 caneStraight = caneTextureRgb * caneLight;
+        ${light ? "" : /* glsl */`
+          vec3 caneDark = caneLinearBlend ? caneDecode(vDarkAndFlags.rgb) : vDarkAndFlags.rgb;
+          if (caneHas(caneFlags, ${FLAG_TWO_COLOR}u)) {
+            caneStraight = caneDark + (caneLight - caneDark) * caneTextureRgb;
+          }
+        `}
+        caneStraight = clamp(caneStraight, vec3(0.0), vec3(1.0));
+        float caneOutputAlpha = clamp(caneTextureAlpha * vLight.a, 0.0, 1.0);
+        if (caneOutputStraight) {
+          vec3 caneGlobalStraight = vColor.a > 0.000001 ? vColor.rgb / vColor.a : vec3(0.0);
+          if (caneLinearBlend) caneGlobalStraight = caneDecode(caneGlobalStraight);
+          finalColor = vec4(caneStraight * caneGlobalStraight, caneOutputAlpha * vColor.a);
         } else {
-          caneLightTextureRgb = vec3<f32>(0.0);
+          finalColor = vec4(caneStraight * caneOutputAlpha, caneOutputAlpha) *
+            vec4(caneLinearBlend ? caneDecode(vColor.rgb / max(vColor.a, .000001)) * vColor.a : vColor.rgb, vColor.a);
         }
-      }
-      let caneLightWorkingTint = select(vLight.rgb, caneLightDecodeSrgb(vLight.rgb), caneLightLinearBlend);
-      var caneLightStraight = caneLightTextureRgb * caneLightWorkingTint;
-      caneLightStraight = clamp(caneLightStraight, vec3<f32>(0.0), vec3<f32>(1.0));
-      let caneLightOutputAlpha = clamp(caneLightTextureAlpha * vLight.a, 0.0, 1.0);
-      let caneLightEncoded = caneLightStraight;
-      if (caneLightOutputStraight) {
-        var caneLightGlobalStraight = vec3<f32>(0.0);
-        if (vColor.a > 0.000001) {
-          caneLightGlobalStraight = vColor.rgb / vColor.a;
-          if (caneLightLinearBlend) { caneLightGlobalStraight = caneLightDecodeSrgb(caneLightGlobalStraight); }
-        }
-        finalColor = vec4<f32>(
-          caneLightEncoded * caneLightGlobalStraight,
-          caneLightOutputAlpha * vColor.a
-        );
-      } else {
-        finalColor = vec4<f32>(
-          caneLightEncoded * caneLightOutputAlpha,
-          caneLightOutputAlpha
-        ) * vec4<f32>(select(vColor.rgb, caneLightDecodeSrgb(select(vec3<f32>(0.0), vColor.rgb / max(vColor.a, .000001), vColor.a > .000001)) * vColor.a, caneLightLinearBlend), vColor.a);
-      }
-    `,
-  },
-};
-
-const caneLightTintBitGl: HighShaderBit = {
-  name: "cane-v1-light-tint-gl",
-  vertex: {
-    header: /* glsl */`
-      in vec4 aLight;
-      out vec4 vLight;
-      out float vCaneFlags;
-    `,
-    main: /* glsl */`
-      vLight = aLight;
-      vCaneFlags = floor((aTextureIdAndRound.x + 0.5) / 2.0);
-    `,
-    end: /* glsl */`
-      float caneLightRoundAndFlags = floor(aTextureIdAndRound.x + 0.5);
-      if (mod(caneLightRoundAndFlags, 2.0) >= 1.0 && caneLightRoundAndFlags != 1.0) {
-        gl_Position.xy = roundPixels(gl_Position.xy, uResolution);
-      }
-    `,
-  },
-  fragment: {
-    header: /* glsl */`
-      in vec4 vLight;
-      in float vCaneFlags;
-
-      float caneLightSrgbToLinear(float channel) {
-        if (channel <= 0.04045) {
-          return channel / 12.92;
-        }
-        return pow((channel + 0.055) / 1.055, 2.4);
-      }
-
-      float caneLightLinearToSrgb(float channel) {
-        if (channel <= 0.0031308) {
-          return channel * 12.92;
-        }
-        return 1.055 * pow(channel, 1.0 / 2.4) - 0.055;
-      }
-
-      vec3 caneLightDecodeSrgb(vec3 value) {
-        return vec3(
-          caneLightSrgbToLinear(value.r),
-          caneLightSrgbToLinear(value.g),
-          caneLightSrgbToLinear(value.b)
-        );
-      }
-
-      vec3 caneLightEncodeSrgb(vec3 value) {
-        return vec3(
-          caneLightLinearToSrgb(value.r),
-          caneLightLinearToSrgb(value.g),
-          caneLightLinearToSrgb(value.b)
-        );
-      }
-
-      bool caneLightFlag(float flags, float bit) {
-        return mod(floor(flags / bit), 2.0) >= 1.0;
-      }
-    `,
-    end: /* glsl */`
-      float caneLightFlags = floor(vCaneFlags + 0.5);
-      bool caneLightLinearBlend = caneLightFlag(caneLightFlags, 16.0);
-      bool caneLightTexturePremultiplied = caneLightFlag(caneLightFlags, ${FLAG_TEXTURE_PREMULTIPLIED}.0);
-      bool caneLightOutputStraight = caneLightFlag(caneLightFlags, ${FLAG_OUTPUT_STRAIGHT}.0);
-      float caneLightTextureAlpha = outColor.a;
-      vec3 caneLightTextureRgb = outColor.rgb;
-      if (caneLightTexturePremultiplied) {
-        if (caneLightTextureAlpha > 0.000001) {
-          caneLightTextureRgb /= caneLightTextureAlpha;
-        } else {
-          caneLightTextureRgb = vec3(0.0);
-        }
-      }
-      vec3 caneLightWorkingTint = caneLightLinearBlend ? caneLightDecodeSrgb(vLight.rgb) : vLight.rgb;
-      vec3 caneLightStraight = caneLightTextureRgb * caneLightWorkingTint;
-      caneLightStraight = clamp(caneLightStraight, vec3(0.0), vec3(1.0));
-      float caneLightOutputAlpha = clamp(caneLightTextureAlpha * vLight.a, 0.0, 1.0);
-      vec3 caneLightEncoded = caneLightStraight;
-      if (caneLightOutputStraight) {
-        vec3 caneLightGlobalStraight = vColor.a > 0.000001 ? vColor.rgb / vColor.a : vec3(0.0);
-        if (caneLightLinearBlend) caneLightGlobalStraight = caneLightDecodeSrgb(caneLightGlobalStraight);
-        finalColor = vec4(
-          caneLightEncoded * caneLightGlobalStraight,
-          caneLightOutputAlpha * vColor.a
-        );
-      } else {
-        finalColor = vec4(
-          caneLightEncoded * caneLightOutputAlpha,
-          caneLightOutputAlpha
-        ) * vec4(caneLightLinearBlend ? caneLightDecodeSrgb(vColor.rgb / max(vColor.a, .000001)) * vColor.a : vColor.rgb, vColor.a);
-      }
-    `,
-  },
-};
-
-const caneTintBit: HighShaderBit = {
-  name: "cane-v1-tint",
-  vertex: {
-    header: /* wgsl */`
-      @in aLight: vec4<f32>;
-      @in aDarkAndFlags: vec4<f32>;
-      @out vLight: vec4<f32>;
-      @out vDarkAndFlags: vec4<f32>;
-    `,
-    main: /* wgsl */`
-      vLight = aLight;
-      vDarkAndFlags = aDarkAndFlags;
-    `,
-  },
-  fragment: {
-    header: /* wgsl */`
-      @in vLight: vec4<f32>;
-      @in vDarkAndFlags: vec4<f32>;
-
-      fn caneSrgbToLinear(channel: f32) -> f32 {
-        if (channel <= 0.04045) {
-          return channel / 12.92;
-        }
-        return pow((channel + 0.055) / 1.055, 2.4);
-      }
-
-      fn caneLinearToSrgb(channel: f32) -> f32 {
-        if (channel <= 0.0031308) {
-          return channel * 12.92;
-        }
-        return 1.055 * pow(channel, 1.0 / 2.4) - 0.055;
-      }
-
-      fn caneDecodeSrgb(value: vec3<f32>) -> vec3<f32> {
-        return vec3<f32>(
-          caneSrgbToLinear(value.r),
-          caneSrgbToLinear(value.g),
-          caneSrgbToLinear(value.b)
-        );
-      }
-
-      fn caneEncodeSrgb(value: vec3<f32>) -> vec3<f32> {
-        return vec3<f32>(
-          caneLinearToSrgb(value.r),
-          caneLinearToSrgb(value.g),
-          caneLinearToSrgb(value.b)
-        );
-      }
-    `,
-    end: /* wgsl */`
-      let caneFlags = u32(round(vDarkAndFlags.a * 255.0));
-      let caneTwoColor = (caneFlags & ${FLAG_TWO_COLOR}u) != 0u;
-      let caneLinearBlend = (caneFlags & 16u) != 0u;
-      let caneTexturePremultiplied = (caneFlags & ${FLAG_TEXTURE_PREMULTIPLIED}u) != 0u;
-      let caneOutputStraight = (caneFlags & ${FLAG_OUTPUT_STRAIGHT}u) != 0u;
-      let caneTextureAlpha = outColor.a;
-      var caneTextureRgb = outColor.rgb;
-      if (caneTexturePremultiplied) {
-        if (caneTextureAlpha > 0.000001) {
-          caneTextureRgb /= caneTextureAlpha;
-        } else {
-          caneTextureRgb = vec3<f32>(0.0);
-        }
-      }
-      let caneLight = select(vLight.rgb, caneDecodeSrgb(vLight.rgb), caneLinearBlend);
-      let caneDark = select(vDarkAndFlags.rgb, caneDecodeSrgb(vDarkAndFlags.rgb), caneLinearBlend);
-      var caneStraight = caneTextureRgb * caneLight;
-      if (caneTwoColor) {
-        caneStraight = caneDark + (caneLight - caneDark) * caneTextureRgb;
-      }
-      caneStraight = clamp(caneStraight, vec3<f32>(0.0), vec3<f32>(1.0));
-      let caneOutputAlpha = clamp(caneTextureAlpha * vLight.a, 0.0, 1.0);
-      let caneEncoded = caneStraight;
-      if (caneOutputStraight) {
-        var caneGlobalStraight = vec3<f32>(0.0);
-        if (vColor.a > 0.000001) {
-          caneGlobalStraight = vColor.rgb / vColor.a;
-          if (caneLinearBlend) { caneGlobalStraight = caneDecodeSrgb(caneGlobalStraight); }
-        }
-        finalColor = vec4<f32>(caneEncoded * caneGlobalStraight, caneOutputAlpha * vColor.a);
-      } else {
-        finalColor = vec4<f32>(caneEncoded * caneOutputAlpha, caneOutputAlpha) * vec4<f32>(select(vColor.rgb, caneDecodeSrgb(vColor.rgb / max(vColor.a, .000001)) * vColor.a, caneLinearBlend), vColor.a);
-      }
-    `,
-  },
-};
-
-const caneTintBitGl: HighShaderBit = {
-  name: "cane-v1-tint-gl",
-  vertex: {
-    header: /* glsl */`
-      in vec4 aLight;
-      in vec4 aDarkAndFlags;
-      out vec4 vLight;
-      out vec4 vDarkAndFlags;
-    `,
-    main: /* glsl */`
-      vLight = aLight;
-      vDarkAndFlags = aDarkAndFlags;
-    `,
-  },
-  fragment: {
-    header: /* glsl */`
-      in vec4 vLight;
-      in vec4 vDarkAndFlags;
-
-      float caneSrgbToLinear(float channel) {
-        if (channel <= 0.04045) {
-          return channel / 12.92;
-        }
-        return pow((channel + 0.055) / 1.055, 2.4);
-      }
-
-      float caneLinearToSrgb(float channel) {
-        if (channel <= 0.0031308) {
-          return channel * 12.92;
-        }
-        return 1.055 * pow(channel, 1.0 / 2.4) - 0.055;
-      }
-
-      vec3 caneDecodeSrgb(vec3 value) {
-        return vec3(
-          caneSrgbToLinear(value.r),
-          caneSrgbToLinear(value.g),
-          caneSrgbToLinear(value.b)
-        );
-      }
-
-      vec3 caneEncodeSrgb(vec3 value) {
-        return vec3(
-          caneLinearToSrgb(value.r),
-          caneLinearToSrgb(value.g),
-          caneLinearToSrgb(value.b)
-        );
-      }
-
-      bool caneFlag(float flags, float bit) {
-        return mod(floor(flags / bit), 2.0) >= 1.0;
-      }
-    `,
-    end: /* glsl */`
-      float caneFlags = floor(vDarkAndFlags.a * 255.0 + 0.5);
-      bool caneTwoColor = caneFlag(caneFlags, ${FLAG_TWO_COLOR}.0);
-      bool caneLinearBlend = caneFlag(caneFlags, 16.0);
-      bool caneTexturePremultiplied = caneFlag(caneFlags, ${FLAG_TEXTURE_PREMULTIPLIED}.0);
-      bool caneOutputStraight = caneFlag(caneFlags, ${FLAG_OUTPUT_STRAIGHT}.0);
-      float caneTextureAlpha = outColor.a;
-      vec3 caneTextureRgb = outColor.rgb;
-      if (caneTexturePremultiplied) {
-        if (caneTextureAlpha > 0.000001) {
-          caneTextureRgb /= caneTextureAlpha;
-        } else {
-          caneTextureRgb = vec3(0.0);
-        }
-      }
-      vec3 caneLight = caneLinearBlend ? caneDecodeSrgb(vLight.rgb) : vLight.rgb;
-      vec3 caneDark = caneLinearBlend ? caneDecodeSrgb(vDarkAndFlags.rgb) : vDarkAndFlags.rgb;
-      vec3 caneStraight = caneTextureRgb * caneLight;
-      if (caneTwoColor) {
-        caneStraight = caneDark + (caneLight - caneDark) * caneTextureRgb;
-      }
-      caneStraight = clamp(caneStraight, vec3(0.0), vec3(1.0));
-      float caneOutputAlpha = clamp(caneTextureAlpha * vLight.a, 0.0, 1.0);
-      vec3 caneEncoded = caneStraight;
-      if (caneOutputStraight) {
-        vec3 caneGlobalStraight = vColor.a > 0.000001 ? vColor.rgb / vColor.a : vec3(0.0);
-        if (caneLinearBlend) caneGlobalStraight = caneDecodeSrgb(caneGlobalStraight);
-        finalColor = vec4(caneEncoded * caneGlobalStraight, caneOutputAlpha * vColor.a);
-      } else {
-        finalColor = vec4(caneEncoded * caneOutputAlpha, caneOutputAlpha) * vec4(caneLinearBlend ? caneDecodeSrgb(vColor.rgb / max(vColor.a, .000001)) * vColor.a : vColor.rgb, vColor.a);
-      }
-    `,
-  },
-};
-
-function writeSamplingV1(out: Float32Array, offset: number, texture: Texture): void {
-  const style = texture.source.style;
-  const wrap = (value: string | undefined): number => value === "repeat" ? 1 : value === "mirror-repeat" ? 2 : 0;
-  out[offset] = texture.source.pixelWidth;
-  out[offset + 1] = texture.source.pixelHeight;
-  out[offset + 2] = (style.minFilter === "linear" ? 1 : 0) | (style.magFilter === "linear" ? 2 : 0)
-    | (wrap(style.addressModeU) << 2) | (wrap(style.addressModeV) << 4);
+      `,
+    },
+  };
 }

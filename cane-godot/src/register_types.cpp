@@ -1,32 +1,45 @@
-#include "skeleton.hpp"
-#include "bone.hpp"
-#include "slot.hpp"
-#include "point.hpp"
-#include "bounds.hpp"
-#include "geometry_editor.hpp"
-#include "runtime_skin.hpp"
-#include <godot_cpp/core/class_db.hpp>
+#include "asset.hpp"
+#include "nodes.hpp"
+#include "mount.hpp"
+#include "editor.hpp"
 #include <godot_cpp/godot.hpp>
+#include <godot_cpp/classes/resource_loader.hpp>
+#include <godot_cpp/classes/editor_plugin_registration.hpp>
 
-namespace {
-void initialize(godot::ModuleInitializationLevel level) {
-    if (level != godot::MODULE_INITIALIZATION_LEVEL_SCENE) return;
-    godot::ClassDB::register_class<cane_godot::CaneSkeletonData>();
-    godot::ClassDB::register_class<cane_godot::CaneRuntimeSkin>();
-    godot::ClassDB::register_class<cane_godot::CaneBounds>();
-    godot::ClassDB::register_class<cane_godot::CaneGeometryEditor>();
-    godot::ClassDB::register_class<cane_godot::CaneSkeleton>();
-    godot::ClassDB::register_abstract_class<cane_godot::CaneFollower2D>();
-    godot::ClassDB::register_class<cane_godot::CaneBone2D>();
-    godot::ClassDB::register_class<cane_godot::CanePoint2D>();
-    godot::ClassDB::register_class<cane_godot::CaneSlot2D>();
+namespace cane_godot {
+static Ref<CaneFormatLoader> loader;
+static void initialize(ModuleInitializationLevel level) {
+  if (level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
+    GDREGISTER_INTERNAL_CLASS(CaneExportPlugin);
+    GDREGISTER_INTERNAL_CLASS(CaneEditorPlugin);
+    EditorPlugins::add_by_type<CaneEditorPlugin>();
+    return;
+  }
+  if (level != MODULE_INITIALIZATION_LEVEL_SCENE) return;
+  GDREGISTER_CLASS(CaneAsset);
+  GDREGISTER_CLASS(CaneTrackEntry);
+  GDREGISTER_CLASS(CanePlayer);
+  GDREGISTER_CLASS(CaneSprite);
+  GDREGISTER_CLASS(CaneControl);
+  GDREGISTER_CLASS(CaneMount);
+  GDREGISTER_INTERNAL_CLASS(CaneFormatLoader);
+  loader.instantiate();
+  ResourceLoader::get_singleton()->add_resource_format_loader(loader, true);
 }
-void terminate(godot::ModuleInitializationLevel) {}
+static void terminate(ModuleInitializationLevel level) {
+  if (level == MODULE_INITIALIZATION_LEVEL_EDITOR) { EditorPlugins::remove_by_type<CaneEditorPlugin>(); return; }
+  if (level != MODULE_INITIALIZATION_LEVEL_SCENE) return;
+  ResourceLoader::get_singleton()->remove_resource_format_loader(loader);
+  loader.unref();
 }
-extern "C" GDExtensionBool GDE_EXPORT cane_godot_library_init(GDExtensionInterfaceGetProcAddress get_proc_address,
-    GDExtensionClassLibraryPtr library, GDExtensionInitialization* initialization) {
-    godot::GDExtensionBinding::InitObject binding(get_proc_address, library, initialization);
-    binding.register_initializer(initialize); binding.register_terminator(terminate);
-    binding.set_minimum_library_initialization_level(godot::MODULE_INITIALIZATION_LEVEL_SCENE);
-    return binding.init();
+}
+
+extern "C" {
+GDExtensionBool GDE_EXPORT cane_library_init(GDExtensionInterfaceGetProcAddress get_proc_address, GDExtensionClassLibraryPtr library, GDExtensionInitialization* initialization) {
+  godot::GDExtensionBinding::InitObject init(get_proc_address, library, initialization);
+  init.register_initializer(cane_godot::initialize);
+  init.register_terminator(cane_godot::terminate);
+  init.set_minimum_library_initialization_level(godot::MODULE_INITIALIZATION_LEVEL_SCENE);
+  return init.init();
+}
 }

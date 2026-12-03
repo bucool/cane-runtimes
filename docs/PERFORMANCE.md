@@ -1,30 +1,109 @@
-# Performance modes and ownership
+# Evaluation, ownership and performance
 
-This guide describes the TypeScript Core and PixiJS performance contract,
-frame ownership and rendering data flow.
+This guide describes the TypeScript Core and its PixiJS and Cocos adapters.
+C# and Unity have
+their own [performance guide](../cane-csharp/docs/PERFORMANCE.md).
 
-## Runtime modes
+## Core data flow
 
-`RuntimePlayerV1` defaults to `strict`. Strict mode publishes independently owned, frozen frame DTOs and preserves transactional rollback; those guarantees require allocation and copying.
+`SkeletonData` holds shared numeric data, compiled curves, channel plans and a bone /
+constraint dependency schedule. Each `Skeleton` owns its pose, world matrices, track
+state and mutable geometry. Loading resolves names and indices once. The ordinary
+frame does not rebuild a dependency graph or intermediate endpoint poses.
 
-For a real-time renderer, construct the player with `{ executionMode: "performance" }`. Performance mode reuses animation-layer storage, sampling maps and arrays, Bone matrices, IK chains, Transform/Path/Physics workspaces, iterative reconstruction matrices, persistent-host deform/tint storage, render attachments, frame DTOs, and render packets. Each of the two Frame workspaces also caches Bone rotation/scale projection by the exact binary32 `a/b/c/d` world-matrix values; translation remains live every frame, and a changed linear matrix invalidates only that workspace's entry. Retained Region/Mesh render inputs cache their already validated immutable source geometry or texture source and refresh it when a sequence selects a different `imageId`; the public two-argument render-builder API remains unchanged. Stable animation-mix, sequence-setup, Physics-state, callback-removal, and reset paths retain indexed key/ID storage instead of materializing Map/Set iterators. Transform-mode dispatch keeps the common and inherited-mode affine kernels monomorphic, while curve/blend kernels keep binary32 rounding inside their hot optimization boundary. Final Frame axis lengths and finite IK/CCD vector lengths use binary64 square-root paths; matrix-axis non-finite inputs preserve a `Math.hypot` fallback. Path subdivision tables and samples are rebuilt in retained storage, and cumulative-distance lookup is binary. Returned frames and event lists are ephemeral: a host must consume them before the next mutating player call and copy only values it needs to retain.
+`AnimationState.update()` advances tracks and events; `apply(skeleton)` writes sampled
+channels. Hosts can then change pose controls before `skeleton.updateWorld()`. Final
+geometry is evaluated once and borrowed by the renderer. `Cane.update()` performs this
+sequence; `refresh()` only projects the existing output. Do not run both an automatic
+ticker and a separate manual update for the same instance.
 
-The intended low-churn profile is a warmed player with stable tracks, stable persistent overrides, a stable reusable modifier buffer or `beforeConstraints` hook shape, no event crossing, unchanged topology, no clipping output, no Slider resampling, and no changing mix chain. Emitted events, topology/deform-shape changes, clipping, Slider resampling, project/skin changes, convenience queries that return snapshots, explicit snapshots, and error construction are allowed low-frequency or feature-proportional allocation. The current implementation proves stable reuse of the structural frame/packet/attachment buffers, but it does **not** claim zero JavaScript allocation or zero GC: V8 still materializes temporary numeric values in binary32 animation, affine, constraint, and winding arithmetic.
+Curves use prepared parametric cubic coefficients, one interval per authored segment;
+linear/stepped timelines use a compact two-value layout. Monotone curves use a short
+Halley solve, with bracketed Newton/bisection for flat tangents and backtracking time handles.
+The bracketed fallback is a separate function so the ordinary sampling loop stays small
+enough for JavaScript engine inlining; both paths keep the same convergence tolerance.
+World constraints defer local-transform recovery until another constraint
+reads it or a parent changes. Reading `skeleton.applied` resolves pending local values
+without another world solve. Path alignment uses its evaluated direction vector;
+public angle queries perform angle conversion when requested.
 
-## PixiJS v8 data path
+Final arrays are reused until the next evaluation. Copy only data that must outlive
+that evaluation. Deform/clipping/sequence buffers grow when needed; untouched
+attachments share empty storage. This is buffer reuse, not a guarantee of zero JavaScript
+allocation: events, transitions, topology changes and host-created resources can allocate.
+There is no strict/performance mode or legacy evaluator in the replacement Core.
 
-The default `CanePixiRuntime` / `CanePixiBatchView` path installs a PixiJS v8.18.1 custom batcher for WebGL and WebGPU. It:
+## PixiJS rendering
 
-- keeps one scene-graph node per Cane instance rather than one Mesh node per attachment;
-- borrows Core world-position and UV arrays and packs them directly into Pixi's shared interleaved batch buffer;
-- borrows Core-generated indices using Core's weak mutation revision, while retaining a typed staging fallback for foreign packets;
-- uses a 36-byte interleaved vertex layout for an all-one-color instance and a 40-byte layout when that instance contains two-color tint;
-- uses Pixi's cached device capability probe for textures per draw (with a conservative eight-texture fallback) and splits on effective blend mode or instance color shader family;
-- supports Runtime one-color/two-color tint, sRGB/linear texture declarations, straight/PMA source declarations, and normal/add/multiply/screen blend metadata in one shader family;
-- caches inactive attachment records for skin and sequence reuse;
-- reuses renderer-local batch elements with those records and releases them when the intrusive LRU expires;
-- exposes logical upload and isolated draw-call estimates without allocating during `apply`.
+One ordinary character uses one container and a batched view. Slot objects split the
+draw list at their insertion boundaries. The adapter borrows final positions, UVs,
+indices, colors and draw order; it does not sample, solve constraints or skin vertices.
 
-The default `colorBatching: "instance"` policy selects dark tint per instance: if any active attachment needs two-color tint, all attachments in that view use the 40-byte family. `colorBatching: "attachment"` instead uses 36 bytes for individual one-color attachments, but alternating color families can create extra batch breaks. `vertexUploadBytes` reports the selected policy's logical attribute contribution, not GPU-driver traffic. `indexRepackBytes` reports CPU index repacking when structure or normalized winding changes. Renderer-wide draw calls can be lower than `isolatedDrawCalls` because adjacent compatible Cane instances may coalesce in Pixi's batchers.
+The WebGL2/WebGPU batcher packs one-color vertices into 24 bytes and two-color vertices
+into 28 bytes, including texture/alpha/color flags. Compatible adjacent draws share
+Pixi batches. Clipping and foreign slot objects can introduce extra masks or batches.
+Gamma blending uses the normal destination; linear blending needs an additional float
+composition pass. Canvas2D has a narrower color contract, described in the
+[Pixi guide](../cane-pixi-v8/README.md#rendering-and-slot-objects).
 
-`CanePixiSchedulerV1` updates many instances through one ticker callback. Its optional frame-time window measures Core advancement plus packet application/packing preparation; renderer submission and GPU time require host/browser instrumentation.
+## Cocos rendering
+
+`CaneSkeleton.advance()` applies animation, host pose edits, constraints and final
+geometry once. Rendering uploads those final arrays into reusable Cocos buffers;
+it does not evaluate animation. With `autoUpdate` enabled, `lateUpdate()` advances
+the character. Disable it before taking over updates from game code.
+
+Adjacent compatible draws share buffers and materials; slot objects split their
+draw ranges. Positions, UVs and indices refresh from Core output every frame.
+Unchanged color spans retain their uploaded values. Oversized draws split at
+triangle boundaries. Prefab instances share compiled data, textures and materials
+while keeping independent animation state.
+
+Gamma uses ordinary Cocos rendering. Optional Linear integration includes the
+existing destination and adds floating-point composition passes, so compare both
+runtimes using the same color profile. Measure a published application against an
+identical empty engine build when reporting the runtime's incremental size. Count
+the full Core, adapter, effects and required engine dependencies, and report the
+animation/texture bundle separately. Browser timings do not establish native
+performance.
+
+## Measure separate costs
+
+Measure full update plus renderer submission and GPU completion, using the same Pixi
+version, backend, texture bytes, resolution and equivalent workload. Warm both runtimes,
+alternate measurement order, repeat batches, and run A/A controls to estimate noise.
+Include ordinary playback, layering, many instances and combined constraints; one
+Spineboy animation is insufficient. Native Rust CPU time is a separate measurement.
+
+Report download, decoding, texture initialization and first render separately. The
+indexed binary retains typed views for dense buffers; packed geometry
+buffers expand once. The authoring compiler
+prepares the complete curve tables before export. Loading validates the indexed slices
+in a shared f64 pool. Fixed records avoid generic object-shape decoding; curve predictions
+expand once into bit-identical prepared coefficients. Repeated tables are copied locally,
+and no curve compilation is deferred to the first animation frame.
+There is no lazy compilation or asset cache in this path. Programmatic Timeline inputs
+still use the curve compiler when the host explicitly constructs new animations.
+
+Prepared tables expand in memory; their storage encoding retains exact values with
+shared times, repeated tables and compact curve predictions. Measure both raw resource
+bytes and HTTP-compressed transfers, alongside CPU loading and end-to-end requests.
+Faster parsing alone does not establish faster loading over every network.
+
+Core exposes decoding separately from validation and model construction. The Pixi
+loader reads the response body while Assets initializes, starts texture requests from
+the decoded tables, and yields once before constructing the complete asset. Its scoped
+texture parser uses native asynchronous image decoding without starting Pixi image
+workers. The load promise includes every animation and texture. Runtime package size
+and exported animation file size are separate measurements.
+
+For cold-loading comparisons, use fresh asset caches, rotate runtime order, and
+state whether library download and renderer initialization are inside the timer.
+Also identify each image decoding path: an official default loader and a tuned
+loader can have different startup costs even with identical PNGs. CPU parsing alone
+and request-to-render latency answer different questions.
+
+Memory comparisons must state instance count, shared asset ownership and whether they
+include ArrayBuffers, native images and GPU resources. Bundle comparisons include the
+full Core plus renderer adapter, externalize the same engine, and record minifier,
+gzip settings, hashes and both raw/gzip sizes.

@@ -11,14 +11,14 @@
 ```sh
 pnpm install --frozen-lockfile
 pnpm --dir cane-three build
-pnpm --dir cane-ts/cane-core-v2 pack
+pnpm --dir cane-ts/cane-core pack
 pnpm --dir cane-three pack
 ```
 
 在游戏工程中安装这两个本地压缩包和 `three@0.184.0`。下列命令中的路径指向刚才生成的文件。
 
 ```sh
-npm install three@0.184.0 /path/to/cane-runtime-core-v2-0.1.0.tgz /path/to/cane-runtime-three-0.1.0.tgz
+npm install three@0.184.0 /path/to/cane-runtime-core-0.2.0-dev.1.tgz /path/to/cane-runtime-three-0.2.0-dev.1.tgz
 ```
 
 ## 播放

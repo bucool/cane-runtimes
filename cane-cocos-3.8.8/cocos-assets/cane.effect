@@ -1,0 +1,161 @@
+CCEffect %{
+  techniques:
+  - passes:
+    - vert: cane-vertex:vert
+      frag: cane-fragment:frag
+      depthStencilState:
+        depthTest: false
+        depthWrite: false
+      rasterizerState:
+        cullMode: none
+      blendState:
+        targets:
+        - blend: true
+          blendSrc: one
+          blendDst: one_minus_src_alpha
+          blendSrcAlpha: one
+          blendDstAlpha: one_minus_src_alpha
+  - passes:
+    - vert: cane-texture-vertex:vert
+      frag: cane-texture-fragment:frag
+      pass: cane-texture
+      properties:
+        sourceTexture: { value: white }
+      depthStencilState:
+        depthTest: false
+        depthWrite: false
+      rasterizerState:
+        cullMode: none
+  - passes:
+    - vert: cane-boundary-vertex:vert
+      frag: cane-boundary-fragment:frag
+      pass: cane-color
+      depthStencilState:
+        depthTest: false
+        depthWrite: false
+      rasterizerState:
+        cullMode: none
+}%
+
+CCProgram cane-boundary-uniforms %{
+  #pragma rate CaneBoundary pass
+  uniform CaneBoundary { float caneFlip; };
+  #pragma rate caneBackground pass
+  uniform sampler2D caneBackground;
+}%
+
+CCProgram cane-boundary-vertex %{
+  precision highp float;
+  #include <cane-boundary-uniforms>
+  in vec3 a_position;
+  in vec2 a_texCoord;
+  out vec2 uv;
+  vec4 vert () {
+    uv = a_texCoord;
+    return vec4(a_position.x, a_position.y * caneFlip, a_position.z, 1.0);
+  }
+}%
+
+CCProgram cane-boundary-fragment %{
+  precision highp float;
+  #include <cane-boundary-uniforms>
+  in vec2 uv;
+  vec4 frag () {
+    vec4 pixel = texture(caneBackground, uv);
+    #if CANE_DECODE || CANE_ENCODE
+      float coverage = clamp(pixel.a, 0.0, 1.0);
+      vec3 rgb = coverage > 0.0 ? max(pixel.rgb / coverage, vec3(0.0)) : vec3(0.0);
+      #if CANE_DECODE
+        rgb = mix(rgb / 12.92, pow((rgb + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), rgb));
+      #else
+        rgb = mix(rgb * 12.92, 1.055 * pow(rgb, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), rgb));
+      #endif
+      pixel.rgb = rgb * coverage;
+    #endif
+    return pixel;
+  }
+}%
+
+CCProgram cane-vertex %{
+  precision highp float;
+  #include <builtin/uniforms/cc-global>
+  in vec3 a_position;
+  in vec2 a_texCoord;
+  in vec4 a_color;
+  in vec4 a_color2;
+  out vec2 uv;
+  out vec4 light;
+  out vec4 dark;
+  vec4 vert () {
+    uv = a_texCoord;
+    light = a_color;
+    dark = a_color2;
+    return cc_matViewProj * vec4(a_position, 1.0);
+  }
+}%
+
+CCProgram cane-texture-vertex %{
+  precision highp float;
+  in vec4 a_position;
+  out vec2 uv;
+  vec4 vert () {
+    uv = a_position.zw;
+    return vec4(a_position.xy, 0.0, 1.0);
+  }
+}%
+
+CCProgram cane-texture-fragment %{
+  precision highp float;
+  in vec2 uv;
+  uniform sampler2D sourceTexture;
+  vec3 toSrgb (vec3 color) {
+    color = max(color, vec3(0.0));
+    return mix(color * 12.92, 1.055 * pow(color, vec3(1.0 / 2.4)) - 0.055,
+      step(vec3(0.0031308), color));
+  }
+  vec3 toLinear (vec3 color) {
+    color = max(color, vec3(0.0));
+    return mix(color / 12.92, pow((color + 0.055) / 1.055, vec3(2.4)),
+      step(vec3(0.04045), color));
+  }
+  vec4 frag () {
+    vec4 pixel = texture(sourceTexture, uv);
+    #if CANE_HARDWARE_SRGB
+      pixel.rgb = toSrgb(pixel.rgb);
+    #endif
+    #if CANE_LINEAR_TEXTURE != CANE_TO_LINEAR
+      #if CANE_PMA
+        pixel.rgb = pixel.a > 0.0 ? pixel.rgb / pixel.a : vec3(0.0);
+      #endif
+      #if CANE_TO_LINEAR
+        pixel.rgb = toLinear(pixel.rgb);
+      #else
+        pixel.rgb = toSrgb(pixel.rgb);
+      #endif
+      #if CANE_PMA
+        pixel.rgb *= pixel.a;
+      #endif
+    #endif
+    return pixel;
+  }
+}%
+
+CCProgram cane-fragment %{
+  precision highp float;
+  // Keep target-format variants distinct in Creator 3.8.8's WebGPU pipeline cache.
+  #pragma define-meta CANE_LINEAR_BLEND
+  in vec2 uv;
+  in vec4 light;
+  in vec4 dark;
+  #pragma builtin(local)
+  layout(set = 2, binding = 12) uniform sampler2D cc_spriteTexture;
+  vec4 frag () {
+    vec4 pixel = texture(cc_spriteTexture, uv);
+    #if CANE_PMA
+      pixel.rgb = pixel.a > 0.0 ? pixel.rgb / pixel.a : vec3(0.0);
+    #endif
+    vec3 tinted = pixel.rgb * light.rgb + (1.0 - pixel.rgb) * dark.rgb * dark.a;
+    float alpha = pixel.a * light.a;
+    return vec4(tinted * alpha, alpha);
+  }
+}%

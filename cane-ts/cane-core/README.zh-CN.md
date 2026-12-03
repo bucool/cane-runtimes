@@ -2,67 +2,47 @@
 
 [English](README.md) | **简体中文**
 
-使用 TypeScript 编写、不依赖具体渲染器的 Cane Runtime Core，可供 JavaScript 和 TypeScript 宿主使用。
+不依赖渲染器的 TypeScript 骨骼动画内核。导出数据、动画求值和网格的约定见[运行时规范](../../specification/runtime/RUNTIME.md)。
 
-当前 `0.1.0` 源码实现了 Cane Runtime API 1.13 接口，支持 Runtime JSON / CANEB 1.1 和 Atlas 1.0，包含严格的加载与验证、
-动画状态与采样、最终 Region/Mesh 及裁剪后几何、皮肤、序列、全部五类约束、持久宿主覆盖、
-逐帧临时姿势修改器、创作参数反向查询、工程状态协调、实例独立的动态资源、可复用 Bounds、
-Physics 宿主运动、由 Core 执行的最终几何修改器，以及严格或可复用的帧发布方式。
+共享的 `SkeletonData` 保存数值化静态数据；每个 `Skeleton` 独立保存姿势、世界矩阵和输出缓冲。
+曲线在导出时编译到共享 f64 表，每个原始区间保存一条参数曲线，JSON 和二进制加载时无损还原这些表；骨骼和约束的依赖在加载时排好顺序。轨道结构改变时绑定数值通道，
+过渡直接混合通道，不生成中间端点姿势。蒙皮将最终顶点写入调用方提供的 float32 缓冲。
 
-`runtimeCapabilitiesV1()` 提供 Runtime Format 1.1、Runtime API 1.13 和支持的 Runtime 功能名称。
-`runtimeApiInfoV1()` 提供 API 次版本 12 和功能位 0–51。已知支持的功能无需设置
-`allowUnverifiedFeatures`；未知的必需功能会被拒绝。能力查询还会单独提供 Core 参考测试套件的标识，
-它与渲染器能力是不同的信息。
-兼容性目标由统一的[版本规范](../../specification/runtime/VERSIONING.md)和[规范锁定文件](../../spec-lock.json)定义。
+基本调用顺序：`AnimationState.update()` → `apply(skeleton)` → 宿主修改姿势
+→ `skeleton.updateWorld()` → 几何输出。构造示例见英文文档。
 
-基本调用流程如下：
+`updateGeometry()` 默认立即计算 CPU 顶点。适配器可以传入支持的最大影响骨骼数，
+让未变形、未裁剪的网格输出 `draw.skinning`。绑定数据、该帧矩阵和 GLSL 蒙皮公式由
+Core 提供；读取 `draw.vertices`、边界或命中查询时，仍用该帧矩阵计算原有精度的 CPU 结果。
+GPU 使用设备浮点精度；不支持的布局、变形和裁剪继续走 CPU 路径。导出资源不变。
 
-```ts
-const data = RuntimeDataV1.fromJson(json, {
-  atlases,
-});
-const player = data.createPlayer({ executionMode: "performance" });
-player.playAnimation({ trackIndex: 0, animationId: "idle", looping: true });
-const frame = player.advance(1 / 60);
-```
+`load(input)` 接受 Cane JSON、`RuntimeDocument` 或二进制字节，返回完整编译后的资源。
+需要并行准备贴图的宿主可先调用 `decode(input)`，读取 `document.model.textures`，
+随后将同一文档交给 `load` 校验并构造运行数据。二进制中的密集数值表保留输入上的类型化视图，无损打包的缓冲只展开一次；
+JSON 保留具名模型字段，数值表使用与二进制相同的无损编码，以 Base64 字符串存储。
+程序直接传入的文档也支持普通数组和类型化数组。JSON 贴图描述可在数值表展开前读取，
+让贴图请求与模型准备重叠。仅调用 `decode` 不代表完整模型已通过校验。
+导出器将贴图描述写在开头；响应支持流式读取时，Pixi 加载器会提前请求贴图，
+与剩余 JSON 数据的下载重叠，全部就绪后才返回资源。
 
-`frame.renderPacket` 包含最终世界坐标几何与最终颜色。宿主不得再次将 `sourceAffine` 应用到这些顶点。
+`Timeline` 也接受紧凑的 `Float64Array` 关键帧，每帧七个数：
+`time, value, curveKind, x1, y1, x2, y2`。曲线类型 0 为线性，1 为阶跃，
+2 为归一化控制点，3 的 y 值为相对各自端点的偏移。
+这种程序化输入必须包含完整关键帧，且时间不递减；序列化资源改用编译好的曲线切片，由 `load` 校验后直接读取。
+仍支持 `Key[]` 构造；编译不会修改或保留源关键帧。
+此前开发版导出的运行资源（包括普通数组形式的 JSON）需要重新导出，原生工程不变。
+比较网络加载时，需单独计入传输时间，不能只用 CPU 解析时间判断。
 
-查找皮肤附件时，第一个声明的 Skin 作为默认回退皮肤。当非空的选中皮肤栈没有包含它时，Core 会在选中栈之前
-计算默认皮肤，但不会将其加入 `activeSkinIds`/`sampledSkinIds`，也不会因此激活默认皮肤的成员。
-空栈仍明确表示无皮肤、仅使用初始设置的状态。Path 约束保留创作时指定的骨骼列表采样顺序，
-但按父骨骼优先的顺序提交最终世界变换，避免子骨骼在前的链被之后的祖先变换传播覆盖。
+编译后的输入要求父骨骼在前、索引有效；序列化输入的结构校验放在加载入口。
+求值期间不要修改共享数据。实例输出在下一次求值时复用，需要保留快照时由调用方显式复制。
 
-默认的 `strict` 模式发布具有独立所有权、深度冻结的 DTO。`performance` 模式面向可信的同步渲染器：
-缓存分组后的动画关键帧，对关键帧和路径距离执行二分查找，并复用动画层与事件存储、采样状态、变形插值数组、
-持久覆盖存储、骨骼矩阵、IK/Transform/Path/Physics 工作区、渲染输入、附件、帧和渲染数据包。
-Core 生成的规范化索引数组附带弱关联的修改版本，该版本不属于 DTO，供 TypeScript 适配器跳过重复的逐帧索引扫描。
-性能模式返回的 DTO 是临时数据，下一次修改状态的调用可能改变它们。事件生成、混合链、裁剪、变形数据形状变化、
-Slider 重采样、拓扑变化、便捷查询、显式快照和错误对象仍可能按所用功能分配内存；详见
-[性能与所有权说明](../../docs/PERFORMANCE.md)。
-
-主要 API 分组：
-
-- `RuntimeDataV1.fromJson(...)` / `fromCaneb(...)`、冻结的 `catalog`、
-  `validateDecodedTextureCatalog(...)`，以及使用分开列表的 `validateDecodedTextureSizes(...)`。
-- 轨道、队列、混合、播放范围、淡出、advanceTime/apply/advance/seek 和事件操作。
-- 在动画采样与单次约束求解之间，按顺序执行临时骨骼替换、补丁、叠加和约束修改。
-- 持久覆盖、`beforeConstraints`/`afterConstraints`、稳定的 Bone/Slot/Constraint 句柄，以及带类型的生命周期和用户事件监听器。
-- `RuntimeSkinBuilderV1`、`RuntimeAttachmentFactoryV1`、`RuntimeResourceTransactionV1`、实例隔离和完整事务回滚。
-- 基于当前最终姿势的可复用 `RuntimeBoundsV1`，支持 AABB、多边形、点、线段和包围范围查询。
-- 根节点 `move`/`teleport`/`preserveInertia`/`clearInertia` 策略，以及全部或指定约束的 Physics 重置。
-- 按顺序执行的持久或临时最终几何修改器，支持确定性内置效果、自定义效果、拓扑验证和写入统计。
-- 姿势、几何、序列、路径、Physics 和 Transform Match 查询。
-- 原子的创作参数覆盖，以及顶点、权重和变形的反向计算辅助方法。
-- `replaceProject(...)`、`reconcileProject(...)`、`cloneConfiguration()` 和不可变帧快照。
-
-`advance(...)` 是 JavaScript 便捷接口，返回新发布的帧。`advanceWithSampling(...)` 返回与参考 Runtime API
-结构一致的 `RuntimeStepV1`；通过 `player.frame` 读取其发布的帧。
-
-[Runtime API 1.2 迁移指南](../../docs/MIGRATION_RUNTIME_API_1_2.md)介绍姿势控制和 Spine 风格外观接口的变化，
-[Runtime API 1.3 迁移指南](../../docs/MIGRATION_RUNTIME_API_1_3.md)介绍共享 SDK 的新增内容，
-[兼容性策略](../../docs/COMPATIBILITY.md)说明版本保证。
-
-## 从源码构建
-
-请参阅[源码构建说明](../../docs/BUILDING.md)。
+目前已有多轨混合、事件、IK、Transform、Slider、Path、Physics、附件、皮肤、变形、序列和裁剪的核心实现与测试。
+Cane JSON/二进制加载和原生工程编译器已实现，标量和变形曲线共享预编译数值表，保留帧归属索引。
+世界空间约束只在后续局部读取或父骨骼变化前恢复局部变换；读取 `skeleton.applied`
+会补全剩余局部值，不会再次解算世界矩阵。
+Slider 也能驱动附件、变形、序列和绘制顺序，只为受影响插槽保留独立输入与求值状态。
+`frame.deform(slot)` 修改输入变形；`frame.slots`、`frame.appliedOrder` 是求值结果。
+`bounds`、`containsPoint`、`intersectSegment` 查询最终裁剪几何，不会再次采样动画。
+新的功能测试覆盖轨道、过渡、事件、全部约束、皮肤、附件、变形、序列、裁剪和绘制顺序。
+加载器支持 JSON 与 `.cane2`，原生编辑器编译器输出相同索引表示；跨语言对照包含组合约束与真实导出动画。
+各渲染器和 IDE 工具的支持边界见对应适配器文档。路径弧长采样、Physics 步进等与 Spine 的数值差异在新契约中明确列出。

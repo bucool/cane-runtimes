@@ -1,0 +1,13 @@
+{
+  "FileVersion": 3,
+  "Version": 1,
+  "VersionName": "0.2.0",
+  "FriendlyName": "Cane",
+  "Description": "Cane skeletal animation, scene rendering and UMG integration.",
+  "Category": "Animation",
+  "CanContainContent": true,
+  "Modules": [
+    { "Name": "CaneRuntime", "Type": "Runtime", "LoadingPhase": "PostConfigInit" },
+    { "Name": "CaneEditor", "Type": "Editor", "LoadingPhase": "Default" }
+  ]
+}

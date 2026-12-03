@@ -1,180 +1,153 @@
-# @cane-runtime/cocos-3.8.8
+# Cane for Cocos Creator 3.8.8
 
-**English** | [简体中文](README.zh-CN.md)
+This adapter uses the existing TypeScript Core for
+animation, constraints, clipping, final vertices, UVs and attachment tint.
+Cocos owns imported assets, shared materials, GPU buffers and node transforms.
 
-Cane Runtime adapter for exactly **Cocos Creator 3.8.8**. The package remains
-`private: true` and `UNLICENSED`. It depends on Creator's virtual `cc` module
-and does not bundle a second Cocos Engine.
+The implementation is new; it does not include the previous Cocos adapter or its
+API. It loads Cane JSON and binary exports without changing their contents.
+The validation scope and backend limits are described below. This is a pre-1.0
+source package, not a registry release or a universal Spine-parity certification.
 
-## Install and open an example
+## Install and import
 
-Download the Creator 3.8.8 extension from the release, extract its `cane-runtime`
-folder into your project's `extensions`, and reopen the project. Core, the adapter,
-the color Effect and type declarations are prebuilt; users do not need Node.js
-or a separate Runtime compilation step.
-
-Import the Runtime JSON/CANEB, Atlas JSON and images together, preserving relative
-paths. Drag the skeleton resource under a 2D Canvas, choose animation, skins,
-loop and speed in the Inspector, and use Play preview. Save the scene, then run
-or build it with Creator. The companion Cane Bot example contains a saved scene,
-four animations, two skins and original redistributable artwork.
-
-See the [editor workflow](docs/EDITOR_WORKFLOW.md) or its
-[Chinese version](docs/EDITOR_WORKFLOW.zh-CN.md). The APIs below are also available
-for programmatic loading and character control.
-
-`@cane-runtime/core` is authoritative for animation, mixing, bones, constraints,
-Physics, deform, clipping, tint and final geometry. This package owns Cocos resources,
-lifecycle, coordinates, scene objects, GPU uploads and submission. An ordinary
-frame performs one Core sample, one solve and one publication.
-
-## Supported features
-
-- A `CaneSkeleton extends UIRenderer` component and serializable `CaneSkeletonDataAsset`.
-- A unified `CaneSkeletonSystem` and manual/shared `CaneCocosSchedulerV1`.
-- WebGL, WebGPU and Windows Native, all consuming the same `RuntimeRenderPacketV1`.
-- Region, Mesh, Weighted Mesh, Deform, Linked Mesh and Sequence.
-- Draw order, Core clipping, attachment visibility and Slot objects before/after attachments.
-- Light/dark tint, alpha, straight/PMA and sRGB/linear metadata.
-- Normal, additive, multiply and screen blending.
-- Bone/Slot followers preserving complete affine transforms, shear, reflection and negative scale.
-- Both `boneToWorld/worldToBone` and `boneToGlobal/globalToBone` for Cocos/Spine-style migration.
-- CANEB, Runtime JSON, Atlas, direct images and Bundle/URL/host resolvers.
-- Shared resource deduplication, reference counting, transactional rollback, unloading,
-  WebGL texture restoration and an explicit terminal boundary for WebGPU device loss.
-- Spine-style animation, pose, constraint, Skin/Attachment, Physics, Bounds, event and dynamic-resource APIs.
-- REALTIME/SHARED_CACHE/PRIVATE_CACHE modes. Caches only reuse the Cocos projection of published
-  frames; they do not skip Core evaluation or create a second animation state.
-
-## Minimal use
-
-Import the package in a Creator script and add the component to a node with `UITransform`:
-
-```ts
-import { Node, UITransform, resources } from "cc";
-import {
-  CaneSkeleton,
-  CocosBundleResourceResolverV1,
-} from "@cane-runtime/cocos-3.8.8";
-
-const node = new Node("Hero");
-node.addComponent(UITransform);
-const hero = node.addComponent(CaneSkeleton);
-
-await hero.load("characters/hero.caneb", {
-  resolver: new CocosBundleResourceResolverV1(resources),
-});
-hero.playAnimation(0, "idle", true);
-```
-
-### Color Effect (required for Native)
-
-Import the package's `cocos-assets/cane-runtime-color.effect` into your Creator
-project's `assets` and assign the generated `EffectAsset` to `CaneSkeleton.colorEffectAsset`.
-Use the same imported Effect for WebGL, WebGPU and Native so sRGB/linear and straight/PMA
-inputs follow the selected Gamma/Linear color calculations and preserve their declared alpha representation.
-Reimport the packaged V2 Effect after updating the adapter; an older compiled Effect is rejected.
-You can place it at `assets/resources/cane-runtime-color.effect` and assign it with
-`resources.load("cane-runtime-color", EffectAsset, ...)` before loading the character.
-
-Without an assigned resource, web platforms can dynamically create an equivalent Effect
-from Cocos 3.8.8's built-in Spine Effect. Native pipeline layouts are fixed at build time;
-a missing compiled Effect therefore produces an explicit error instead of a silent material fallback.
-
-### Gamma and Linear blending
-
-`CaneSkeleton.blendColorSpace` defaults to `CaneCocosBlendColorSpaceV1.Gamma`.
-`compositionMode` defaults to `CaneCocosCompositionModeV1.Direct`, preserving
-Canvas sibling ordering and native Slot objects between attachments.
-
-```ts
-hero.setColorProfile(
-  CaneCocosBlendColorSpaceV1.Linear,
-  CaneCocosCompositionModeV1.IsolatedSurface,
-);
-// The same composition layer can use Gamma; switching does not advance animation.
-hero.blendColorSpace = CaneCocosBlendColorSpaceV1.Gamma;
-```
-
-`IsolatedSurface` blends this character's packet into a transparent float target
-in the chosen space, then presents it as one Gamma PMA Canvas layer. Normal,
-add, multiply and screen operate on the preceding attachments **inside that
-layer**. They do not blend in Linear against unrelated Canvas siblings or the
-scene background. Ordinary child nodes remain after the layer; active native
-Slot objects are rejected in this mode. Use `Direct` + `Gamma` for interleaving.
-`Direct` + `Linear` is rejected explicitly; switching never silently changes
-composition scope.
-
-Canonical sRGB/linear textures are normalized per texel on the GPU before
-filtering, preserving straight/PMA representation. Linear-PMA-then-encoded
-atlases are decoded and unassociated before Gamma conversion. Final tint uses
-the selected domain. The isolated target retains additive radiance and alpha;
-presentation transfers unassociated RGB with coverage `min(alpha, 1)`.
-
-Color projection requires a filterable floating-point render target (RGBA16F,
-with RGBA32F fallback). Converted textures are cached until resources/context
-or mode change. Isolated surfaces grow to reusable allocations with a maximum
-2048-pixel side; larger character bounds are downsampled. The color-profile pass
-is validated on WebGL2, WebGPU and Windows Native with GLES3. Each backend passes
-80 GPU color checks covering both spaces, straight/PMA sources, tint, all four
-blend modes and filtering. Portal rendering and paused mode switching are also
-verified. This does not certify Android, iOS or other native graphics backends.
-The [shared color profile](../docs/RENDER_COLOR_SPACES.md) describes the asset
-and composition rules; Runtime packets and exported assets are unchanged.
-
-For a serialized workflow, assign a `CaneSkeletonDataAsset` to `CaneSkeleton.skeletonData`
-in Creator. Programmatic URL, `ArrayBuffer` and JSON workflows use `loadCaneCocosAssetV1`,
-`createCaneCocosAssetFromCanebV1` and `createCaneCocosAssetFromJsonV1`, respectively.
-
-Character control example:
-
-```ts
-hero.setBlendDuration("walk", "shoot", 0.15);
-hero.playAnimation(0, "walk", true);
-hero.addAnimation(0, "idle", true, 0);
-hero.setSkin("armored");
-hero.setAttachment("weapon", "rifle");
-
-const stopAim = hero.beforeConstraints(pose => {
-  pose.setConstraintTarget("aim-ik", pointerX, pointerY);
-  pose.setConstraintMix("aim-ik", 1);
-});
-const stopEvent = hero.onEvent("user", event => console.log(event.name));
-```
-
-`autoUpdate` is enabled by default and driven by the single `CaneSkeletonSystem`.
-For a host-controlled clock, set `autoUpdate = false` and call `manualUpdate(deltaSeconds)`.
-`applyCurrentFrame()` only reprojects the published frame; it does not sample or solve again.
-
-## Exact version and build
-
-Type checking and builds first verify:
-
-- Cocos Creator `3.8.8`.
-- Official engine commit `411f98df047c25902f93440d4b22925c2fb65461`.
-- `@cocos/creator-types@3.8.8` declaration SHA-256:
-  `88fa33fe074ccd5471fb1bea6779a37d025dbf9570a195fc0d9f684a3608dcc9`.
+Build this package from the TypeScript workspace:
 
 ```sh
-pnpm --filter @cane-runtime/cocos-3.8.8 typecheck
+pnpm --filter @cane-runtime/core build
 pnpm --filter @cane-runtime/cocos-3.8.8 build
+pnpm --filter @cane-runtime/cocos-3.8.8 bundle
 ```
 
-The output is standard ESM and `.d.ts`. Creator's builder resolves `cc`; the adapter
-cannot execute independently of Cocos in an ordinary browser or Node environment.
+Copy `dist/extension` into the Creator project's `extensions/cane-runtime`
+directory and enable the extension. Use **Cane → Import animation** to select an
+Cane JSON or `.cane2` file. Keep its exported texture paths beside it.
+The importer copies the animation and texture bytes unchanged and creates a
+normal Creator prefab with resource references. Binary files use a `.bin`
+extension inside Creator so its built-in BufferAsset importer handles them.
 
-## Prebuilt Creator extension
+Drag the prefab into a Canvas. Its source, textures and effect are serialized
+with the prefab; `animation` selects the starting clip, or an empty string shows
+the setup pose. Changing `animation` updates the preview immediately, including
+when `autoUpdate` is disabled. Returning to an empty selection clears the tracks
+and restores the setup pose. Use `setAnimation` for track playback from game code.
+In the editor, reimported JSON/binary source data refreshes prefab instances;
+an explicitly assigned programmatic `asset` takes precedence over prefab source.
 
-The editor extension bundles Core, the adapter, declarations and color Effect.
-Install it in `extensions/cane-runtime`, import Cane JSON/CANEB with its Atlas
-and images, then configure a `CaneSkeleton` in a 2D scene. See
-[installation and editor workflow](docs/EDITOR_WORKFLOW.md) or the
-[Chinese guide](docs/EDITOR_WORKFLOW.zh-CN.md). Imported assets reference their
-Effect automatically; the manual Effect setup above applies to programmatic loading.
+```ts
+import { instantiate, Prefab, resources } from "cc";
+import { CaneSkeleton } from "db://cane-runtime/cane.mjs";
 
-Creator scripts using the extension import from
-`db://cane-runtime/cane-runtime.mjs`. Do not install a second runtime copy.
+resources.load("heroes/hero", Prefab, (error, prefab) => {
+  if (error) throw error;
+  const node = instantiate(prefab);
+  canvas.addChild(node);
+  node.getComponent(CaneSkeleton)!.setAnimation("walk", true);
+});
+```
 
-## Building from source
+Place the imported folder in `resources` when using `resources.load`, or use
+Creator's normal AssetBundle loading. Retain/release prefabs according to the
+host game's resource lifetime.
 
-See [source build instructions](../docs/BUILDING.md).
+## Game integration
+
+- `skeleton` and `state` expose the current indexed Core API: tracks, mixing,
+  skins, constraints, events, overrides, bounds and geometry queries. The module
+  also exports Core's types and constructors.
+- `autoUpdate` and `timeScale` control automatic playback. With automatic updates
+  disabled, call `advance(delta)` yourself. One advance evaluates Core once.
+- `beforeWorld` runs after animation application and before constraints/world
+  geometry. `onEvent` receives Core playback events.
+- `attach(slot, node, options)` places a game object before or after a slot,
+  follows its bone including shear/reflection, and applies the slot's clipping
+  boundary. Options are `before`, `followAttachment` and `clip`.
+  Attachment visibility controls traversal without deactivating the game object.
+  `detach(node)` returns the object to the renderer node.
+- `CaneAsset.create(source, textures, effect)` supports programmatic construction
+  from Cane JSON, binary or an already loaded Core asset. Renderers retain assets;
+  the last renderer releases their materials, texture views and texture references.
+  Prefab instances share compiled data and live resources. Pass the bundled
+  `cane.effect` at creation; it also provides the texture conversion pass. Use
+  `asset.effect` or `customMaterial` for subsequent drawing overrides.
+- `asset.setTexture(index, texture)` replaces a shared page with balanced resource
+  references. Texture views preserve each export's sampling settings without
+  changing the host texture's sampler. Calling it with the same texture refreshes
+  its view after an in-place image upload.
+- Assigning `asset.effect` refreshes shared material variants and releases the
+  previous effect. `customMaterial` overrides the effect for one renderer using
+  a compatible shader with the same vertex attributes and atlas sampler as
+  `cocos-assets/cane.effect`. Its uniforms and shader options are copied; Cane
+  supplies the atlas alpha convention and each draw's blend mode. Use
+  `getDrawMaterial(textureIndex, blendMode).setProperty(...)` to update a live
+  variant, or call `updateMaterial()` after editing its template. Clearing
+  `customMaterial` restores the shared asset materials.
+
+Rendering consumes Core's final draw order, UVs, light/dark tint and clipped
+geometry. Cocos adds the node transform and inherited UI opacity once. Draws
+larger than the engine's index/buffer limits are split without dropping triangles.
+Host masks and slot masks use Cocos stencil rendering.
+
+## Texture and composition colors
+
+The renderer defaults to Gamma composition. Both sRGB and linear texture storage
+are supported, with straight or premultiplied alpha as declared in the export.
+Ordinary sRGB artwork in RGBA8 storage shares the host image without a copy.
+Linear artwork and hardware sRGB textures are converted once into an owned
+RGBA16F image, shared by the asset's instances. The source image is retained and
+unchanged. These paths require filterable RGBA16F render targets.
+
+Creator 3.8.8's native GLES3 backend creates invalid uncompressed `SRGB8_A8`
+storage in the tested Windows build; its own Sprite also samples black. Use
+ordinary RGBA8 storage on that backend and retain the exported `colorSpace`
+metadata. Hardware sRGB input is validated on WebGL2 and WebGPU; the native
+`SRGB8_A8` path is not certified.
+
+Conversion happens per texel before filtering. Premultiplied colors are transferred
+as straight RGB and premultiplied again; alpha is preserved. Mipmaps are generated
+from the converted colors. Changing a page or explicitly refreshing it with
+`setTexture` rebuilds the converted image when it is next used. Rendering effect
+overrides do not replace the original texture conversion effect.
+
+For Linear composition, install the color integration once for the Creator
+**Builtin** render pipeline, then opt individual renderers in:
+
+```ts
+import { installColorPipeline } from "db://cane-runtime/cane.mjs";
+
+const restorePipeline = installColorPipeline(caneEffect);
+character.linearColor = true;
+// When the integration is no longer needed:
+// restorePipeline();
+```
+
+The integration preserves draw order. Each contiguous Linear segment includes
+the existing destination, composes in RGBA16F, then returns to the destination's
+Gamma format before ordinary host UI continues. Transparent PMA boundaries use
+straight-color transfer and preserve alpha. Stencil state survives the boundaries,
+including masks surrounding both Cane and host objects. Cameras without Linear
+draws continue through the original pipeline. This requires sampled RGBA16F render
+targets. Custom drawing effects must retain `CANE_LINEAR_BLEND` as a declared
+shader variant, as in the bundled effect, as well as its vertex/sampler contract.
+
+The distributed extension includes a small native plugin for Creator 3.8.8's
+unbound RenderScene batch accessors. Creator's normal native-plugin build discovers
+it in the extension automatically. It borrows final engine batches; Core remains
+TypeScript and no animation evaluation or vertex generation is moved to C++.
+The plugin is used only by the optional color-pipeline integration.
+
+## Current validation scope
+
+WebGL2, WebGPU and Windows JSB/GLES3 are exercised in the real Creator 3.8.8 engine,
+including prefab import, masks, slot order/transforms, sampler isolation, resource
+lifetimes, Gamma/Linear composition, multiple cameras and partial viewports.
+Other native platforms have not been validated in this checkout. The native
+plugin includes the Creator build entries for Windows, Android, iOS and macOS;
+these entries alone do not establish platform acceptance. The real editor
+import/build APIs and resulting prefabs were tested; manual editor UI operation
+was not part of this validation.
+Texture storage color space and the renderer's working color space are separate;
+linear texture storage does not select Linear composition.
+
+Keep the Core/adapter boundary described in the
+[architecture guide](../docs/ARCHITECTURE.md).

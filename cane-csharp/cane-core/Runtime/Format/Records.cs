@@ -1,4 +1,4 @@
-// Generated from specification/runtime/RUNTIME_V2_BINARY_LAYOUT.json.
+// Generated from specification/runtime/BINARY_LAYOUT.json.
 namespace Cane.Format
 {
     internal sealed class ModelRecord

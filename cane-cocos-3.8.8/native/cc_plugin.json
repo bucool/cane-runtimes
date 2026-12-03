@@ -1,0 +1,7 @@
+{
+  "name": "cane-color-batches",
+  "version": "0.2.0",
+  "engine-version": "3.8.8",
+  "modules": [{ "target": "cane_color_batches" }],
+  "platforms": ["windows", "android", "ios", "mac", "google-play"]
+}

@@ -1,4 +1,4 @@
-import { AnimationState, Skeleton, type RuntimeEvent } from "@cane-runtime/core-v2";
+import { AnimationState, Skeleton, type RuntimeEvent } from "@cane-runtime/core";
 import { Group, Matrix4, Object3D } from "three";
 import type { CaneAsset } from "./asset.js";
 import { CaneBatch } from "./batch.js";

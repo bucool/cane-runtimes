@@ -2,13 +2,13 @@ import {
   Geometry, Rectangle, RenderTexture, RendererType, Shader, State, UniformGroup,
   type Renderer, type RenderSurface, type WebGLRenderer, type WebGPURenderer, type TEXTURE_FORMATS, Texture,
 } from "pixi.js";
-import { CaneLinearGpuPipelineV1 } from "./linear-gpu-pipeline.js";
+import { CaneLinearGpuPipeline } from "./linear-gpu-pipeline.js";
 
 /**
  * A Linear island includes the existing destination, not just Cane source RGB.
  * Ordered batch draws still use hardware blending and retain triangle overlap.
  */
-export class CanePixiLinearPassV1 {
+export class CaneLinearPass {
   readonly #renderer: WebGLRenderer | WebGPURenderer;
   readonly #geometry = new Geometry({
     attributes: { aPosition: { buffer: new Float32Array([0,0, 1,0, 1,1, 0,1]), format: "float32x2" } },
@@ -16,7 +16,7 @@ export class CanePixiLinearPassV1 {
   });
   readonly #state = new State();
   readonly #shaders = new Map<number, Shader>();
-  readonly #gpuPipeline: CaneLinearGpuPipelineV1 | null;
+  readonly #gpuPipeline: CaneLinearGpuPipeline | null;
   #snapshot: RenderTexture | null = null;
   #work: RenderTexture | null = null;
   readonly #targets = new Map<string, { snapshot: RenderTexture; work: RenderTexture; tick: number }>();
@@ -28,7 +28,7 @@ export class CanePixiLinearPassV1 {
 
   constructor(renderer: Renderer) {
     this.#renderer = renderer as WebGLRenderer | WebGPURenderer;
-    this.#gpuPipeline = renderer.type === RendererType.WEBGPU ? new CaneLinearGpuPipelineV1(renderer as WebGPURenderer) : null;
+    this.#gpuPipeline = renderer.type === RendererType.WEBGPU ? new CaneLinearGpuPipeline(renderer as WebGPURenderer) : null;
     this.#state.blend = false;
   }
 
@@ -51,27 +51,27 @@ export class CanePixiLinearPassV1 {
   }
 
   begin(): void {
-    if (this.#destination !== null) throw new Error("Cane Linear render pass cannot be nested.");
+    if (this.#destination !== null) unsupported("cannot be nested.");
     const renderer = this.#renderer;
     const rt = renderer.renderTarget;
     if (renderer.type === RendererType.WEBGL && !(renderer as WebGLRenderer).gl.getExtension("EXT_color_buffer_float")) {
-      throw new Error("Cane Linear blending requires WebGL2 floating-point render targets (EXT_color_buffer_float), or WebGPU.");
+      unsupported("requires WebGL2 float render targets (EXT_color_buffer_float) or WebGPU.");
     }
     if (rt.mipLevel !== 0 || rt.layer !== 0) {
-      throw new Error("Cane Linear blending requires a base-level 2D render target.");
+      unsupported("requires a base-level 2D render target.");
     }
     const target = rt.renderTarget;
-    if (target.colorTextures.length !== 1 || target.stencil || target.depth || target.depthStencilTexture) {
-      throw new Error("Cane Linear blending requires one color attachment without depth/stencil masks.");
+    if (target.colorTextures.length !== 1) {
+      unsupported("requires one color attachment.");
     }
     if (target.colorTexture.format !== "rgba8unorm" && target.colorTexture.format !== "bgra8unorm") {
-      throw new Error("Cane Linear blending requires an sRGB-encoded rgba8unorm/bgra8unorm presentation target.");
+      unsupported("requires an sRGB-encoded rgba8unorm/bgra8unorm target.");
     }
     if (renderer.type === RendererType.WEBGL) {
       const gl = (renderer as WebGLRenderer).gl;
-      if (gl.isEnabled(gl.STENCIL_TEST) || gl.isEnabled(gl.SCISSOR_TEST)
+      if (gl.isEnabled(gl.SCISSOR_TEST)
         || !(gl.getParameter(gl.COLOR_WRITEMASK) as boolean[]).every(Boolean)) {
-        throw new Error("Cane Linear blending does not support an active host stencil, scissor or color-write mask.");
+        unsupported("does not support an active scissor or color-write mask.");
       }
     }
     this.#ensureTargets(target.width, target.height, target.resolution, target.colorTexture.format);
@@ -87,7 +87,18 @@ export class CanePixiLinearPassV1 {
     try {
       this.#gpuPipeline?.begin();
       rt.finishRenderPass();
-      rt.copyToTexture(target, snapshot, { x: 0, y: 0 }, { width: target.pixelWidth, height: target.pixelHeight }, { x: 0, y: 0 });
+      if (renderer.type === RendererType.WEBGL && target.isRoot) {
+        // An opaque canvas has RGB storage; WebGL2 cannot copyTexSubImage it
+        // into an RGBA texture. Framebuffer blitting supplies the opaque alpha.
+        const glRenderer = renderer as WebGLRenderer, gl = glRenderer.gl;
+        const source = glRenderer.renderTarget.getGpuRenderTarget(target).resolveTargetFramebuffer;
+        rt.bind(snapshot, true);
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, source);
+        gl.blitFramebuffer(0, 0, target.pixelWidth, target.pixelHeight,
+          0, 0, target.pixelWidth, target.pixelHeight, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+      } else {
+        rt.copyToTexture(target, snapshot, { x: 0, y: 0 }, { width: target.pixelWidth, height: target.pixelHeight }, { x: 0, y: 0 });
+      }
       rt.bind(work, true);
       this.#blit(snapshot, false, renderer.type === RendererType.WEBGL && target.isRoot);
       // Preserve the original viewport, transform, filter offset and group tint.
@@ -107,8 +118,8 @@ export class CanePixiLinearPassV1 {
     const rt = renderer.renderTarget;
     try {
       rt.finishRenderPass();
-      // Full target contains an exact copy of the backdrop outside Cane draws.
-      // Bind the whole source, even if the original surface was a subtexture.
+      // Binding restores this target's stencil mode/reference. Apply the active
+      // mask to the final transfer; the isolated color work needs no stencil copy.
       rt.bind(rt.getRenderTarget(destination), false);
       this.#blit(this.#work, true, false);
     } finally {
@@ -172,6 +183,10 @@ export class CanePixiLinearPassV1 {
     this.#shaders.clear(); this.#geometry.destroy();
     this.#gpuPipeline?.destroy();
   }
+}
+
+function unsupported(reason: string): never {
+  throw new Error(`Cane Linear blending ${reason}`);
 }
 
 const BLIT_VERTEX = `

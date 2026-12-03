@@ -2,7 +2,7 @@ local json = require("cane.json")
 local schema = require("cane.schema")
 local unpack, byte = string.unpack, string.byte
 local function check(ok)
-    if not ok then error("Invalid Cane v2 resource", 3) end
+    if not ok then error("Invalid Cane resource", 3) end
 end
 local function uint(r)
     local b = byte(r.text, r.pos)

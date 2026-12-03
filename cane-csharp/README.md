@@ -1,8 +1,7 @@
 # Cane C# and Unity
 
-The native C# v2 runtime targets existing JSON and `.cane2` exports, the current
+The native C# runtime targets existing JSON and `.cane2` exports, the current
 TS Core capability set, and Unity 6000.3.23f1.
-It does not load historical runtime formats or use an FFI implementation.
 
 In Unity Package Manager, install Core first and the base Unity package second,
 then any optional adapters. Use **Add package from disk** with each package's

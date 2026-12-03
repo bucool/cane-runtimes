@@ -1,4 +1,4 @@
-import { ClippingBoundary, type Skeleton } from "@cane-runtime/core-v2";
+import { ClippingBoundary, type Skeleton } from "@cane-runtime/core";
 import { DataTexture, FloatType, Group, Material, Matrix4, Object3D, RGFormat, ShaderMaterial } from "three";
 
 export interface SlotOptions { before?: boolean; followAttachment?: boolean; clip?: boolean }

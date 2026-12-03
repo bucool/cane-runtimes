@@ -5,7 +5,7 @@ import type { Geometry, GpuProgram, State, Topology, WebGPURenderer } from "pixi
  * During Cane's bounded composition pass, build pipelines for the actual target.
  * Resource layouts, buffer binding and draw ordering still belong to Pixi.
  */
-export class CaneLinearGpuPipelineV1 {
+export class CaneLinearGpuPipeline {
   readonly #renderer: WebGPURenderer;
   #restore: (() => void) | null = null;
   #device: GPUDevice | null = null;
@@ -38,10 +38,15 @@ export class CaneLinearGpuPipelineV1 {
     const target = renderer.renderTarget.renderTarget;
     const gpuTarget = renderer.renderTarget.getGpuRenderTarget(target);
     const formats = target.colorTextures.map(texture => texture.source.format as GPUTextureFormat);
-    const key = [geometry.uid, program._layoutKey, state.data, state.blendMode, topology, gpuTarget.msaaSamples, ...formats].join("/");
-    if (gpuTarget.descriptor.depthStencilAttachment) {
-      throw new Error("Cane Linear WebGPU composition does not support a depth/stencil destination.");
-    }
+    // Use the exact Pixi state that its ordinary pipeline would consume. The
+    // composition pass only changes color formats, not masking/depth semantics.
+    const masking = renderer.pipeline as unknown as {
+      _stencilMode: number; _stencilState: Partial<GPUDepthStencilState>; _colorMask: number;
+    };
+    const depthFormat = gpuTarget.descriptor.depthStencilAttachment
+      ? target.depthStencilTexture!.source.format as GPUTextureFormat : null;
+    const key = [geometry.uid, program._layoutKey, state.data, state.blendMode, topology,
+      gpuTarget.msaaSamples, masking._stencilMode, masking._colorMask, depthFormat, ...formats].join("/");
     const existing = this.#pipelines.get(key);
     if (existing) return existing;
     const buffers: GPUVertexBufferLayout[] = [];
@@ -58,7 +63,7 @@ export class CaneLinearGpuPipelineV1 {
     }
     const blend = renderer.state.getColorTargets(state, formats.length);
     const targets: GPUColorTargetState[] = formats.map((format, index) => ({
-      format, writeMask: GPUColorWrite.ALL,
+      format, writeMask: masking._colorMask,
       ...(state.blend ? { blend: blend[index]!.blend! } : {}),
     }));
     const pipeline = this.#device!.createRenderPipeline({
@@ -68,6 +73,10 @@ export class CaneLinearGpuPipelineV1 {
       fragment: { module: this.#module(program.fragment!.source), entryPoint: program.fragment!.entryPoint ?? "main", targets },
       primitive: { topology, cullMode: state.cullMode },
       multisample: { count: gpuTarget.msaaSamples },
+      ...(depthFormat ? { depthStencil: {
+        ...masking._stencilState, format: depthFormat,
+        depthWriteEnabled: state.depthTest, depthCompare: state.depthTest ? "less" : "always",
+      } satisfies GPUDepthStencilState } : {}),
     });
     this.#pipelines.set(key, pipeline);
     return pipeline;

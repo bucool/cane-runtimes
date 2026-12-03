@@ -32,17 +32,6 @@ Thumbs.db
 **/vitest.*
 **/scripts/*
 
-# These two helpers prepare the exact engine SDK required to compile adapters.
-!/cane-layaair-3.4.1/scripts/verify-layaair-sdk.mjs
-!/cane-cocos-3.8.8/scripts/verify-cocos-sdk.mjs
-
-/cane-godot/distribution/
-/cane-unity/toolchain.json
-/docs/CONTRIBUTING.md
-/docs/DEVELOPMENT_LAYOUT.md
-/docs/CSHARP_CPP_QUICKSTART.md
-/cane-unity/docs/PLAYER_ACCEPTANCE.md
-
 # Production TapTap Maker scripts
 !cane-urhox/scripts/cane_urhox.lua
 !cane-urhox/scripts/cane_urhox/

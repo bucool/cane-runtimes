@@ -1,7 +1,8 @@
 [configuration]
-entry_symbol = "cane_godot_library_init"
+entry_symbol = "cane_library_init"
 compatibility_minimum = "4.5"
-reloadable = false
 
 [libraries]
-windows.x86_64 = "res://addons/cane/bin/cane-godot.dll"
+windows.x86_64 = "bin/cane_godot.dll"
+linux.x86_64 = "bin/cane_godot.so"
+macos = "bin/cane_godot.dylib"

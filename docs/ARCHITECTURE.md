@@ -1,60 +1,13 @@
 # Runtime architecture
 
-## Native C# and Unity v2
+The TypeScript, C#, C++ and Lua Cores read the same exported [model and numeric buffers](../specification/runtime/RUNTIME.md). They implement the runtime independently of the editor and of each engine.
 
-The native [C# family](../cane-csharp/README.md) implements the
-[v2 contract](../specification/runtime/RUNTIME_V2.md) and loads existing v2 JSON
-and `.cane2` exports without changing the animation or texture resources.
-Core targets .NET Standard 2.1, owns animation, constraints and final geometry,
-and has no Unity, Rust, native interop or third-party dependency. Shared indexed
-data is immutable to callers; each instance owns its state and reusable output.
-Frames are borrowed until the next evaluation.
+## Data and evaluation
 
-Unity owns resources, mesh/Canvas rendering and game integration. Optional URP,
-UI Toolkit and Addressables packages share the same Core and player; they do not
-resample animation or reconstruct final geometry. The historical v1 evaluator,
-API facade and export formats are not retained in this implementation.
+Loading resolves names to indices and binds animation channels. Each character shares its compiled skeleton data and owns its pose, world matrices, track state and output buffers. A frame advances the tracks, applies animation, accepts host pose edits, solves the ordered bones and constraints, then evaluates geometry and tint. Events and queries use that evaluated state. Copy borrowed output when a game needs to retain an earlier frame.
 
-## Language boundaries
+## Engine integration
 
-Language directories contain renderer-neutral Cores. Engine packages are separate top-level directories.
+Engine adapters load textures, schedule updates, map coordinates and submit the Core's ordered output. They provide native scene or UI objects and integrate host resource lifetimes, picking and attachments as described by each engine guide. The C++ Core is linked into both the Godot GDExtension and the Unreal plugin. The Unity packages share the C# Core, and TapTap Maker loads the Lua Core directly.
 
-- `cane-ts/cane-core`: TypeScript v1 Core for PixiJS, LayaAir and Cocos.
-- `cane-ts/cane-core-v2` supplies the indexed TypeScript Core for Three.js r184.
-- `cane-lua/cane-core` supplies Lua animation and final geometry to the TapTap Maker adapter.
-- `cane-csharp/cane-core`: native v2 managed Core; Unity integration is in `cane-unity`.
-- `cane-cpp/cane-core`: independent native Core; Godot integration is in `cane-godot`
-  and the UE 5.8 source integration is in `cane-unreal`.
-
-Language Cores share the [specification](../specification/README.md), not an FFI
-implementation or a dependency on the editor/Rust runtime.
-
-## Core ownership
-
-Core owns decoding and validation, animation sampling, tracks and mixing,
-affine transforms, constraints and Physics, skins and deformation, clipping,
-resource overlays, queries, final tint and final render geometry. Player state
-and published-frame ownership follow the Runtime API contract. Required unknown
-features fail explicitly.
-
-## Engine ownership
-
-Adapters load and release engine resources, map coordinates once, upload final
-vertices/UVs/indices, apply the declared color and blend contract, preserve draw
-order, and integrate engine lifecycle and scheduling. They must not resample
-animation, solve constraints or reconstruct authoritative geometry or colors.
-Core must not depend on engine objects, editor tools or authoring state.
-
-## Rendering and compatibility
-
-TypeScript adapters consume the same Core packet. Independent language Cores
-target the same specified output. GPU sampling and precision remain backend
-properties; [compatibility limits](COMPATIBILITY.md) are documented separately.
-Format, API, package and engine versions are separate compatibility domains.
-The specification lock identifies a target and does not certify a build.
-
-Renderer-owned [Gamma and Linear profiles](RENDER_COLOR_SPACES.md) select texture,
-tint and destination blending space without altering Core packets or sampling.
-
-Runtime source builds do not require development tests, benchmarks or examples.
-Build prerequisites and commands are in [BUILDING.md](BUILDING.md).
+The TypeScript Core can supply GPU skinning data for eligible meshes. The adapter uploads the prepared bindings and palette. CPU queries use the same evaluated matrices. See [evaluation and performance](PERFORMANCE.md) and [rendering color spaces](RENDER_COLOR_SPACES.md).

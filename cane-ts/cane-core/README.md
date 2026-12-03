@@ -2,47 +2,78 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
-Pure, renderer-neutral Cane Runtime Core written in TypeScript and consumable by JavaScript and TypeScript hosts.
+Renderer-neutral TypeScript runtime for Cane skeletal animation. The [runtime contract](../../specification/runtime/RUNTIME.md) describes the exported data and animation semantics.
 
-The current `0.1.0` source implements the Cane Runtime API 1.13 surface, with Runtime JSON/CANEB 1.1 and Atlas 1.0 loading. It contains strict validation, animation state and sampling, final Region/Mesh/clipped geometry, skins, sequences, all five constraint families, persistent host overrides, transient per-frame pose modifiers, inverse authoring queries, project reconciliation, instance-local dynamic resources, retained Bounds, Physics host motion, Core-owned final-geometry modifiers, and strict or reusable frame publication.
+The current kernel separates shared numeric `SkeletonData` from each `Skeleton` pose,
+world matrices and buffers. Exported curves share one prepared f64 pool, with a parametric
+cubic per authored interval, read directly without load-time coefficient copies.
+Bone/constraint dependencies compile
+into an update schedule. Animation tracks bind scalar channels when their structure
+changes, and transitions mix those channels without constructing endpoint poses.
+Geometry writes weighted or unweighted final vertices into caller-owned float32 buffers.
+World constraints recover local transforms only before a subsequent local read or parent
+change. `skeleton.applied` resolves remaining local values without another world solve.
 
-`runtimeCapabilitiesV1()` reports Runtime Format 1.1, Runtime API 1.13 and the supported Runtime feature names. `runtimeApiInfoV1()` exposes API minor 12 and feature bits 0–51. Known supported features do not require `allowUnverifiedFeatures`; unknown required features are rejected. The capability query also exposes the Core reference-suite identity separately from renderer capabilities. The shared [version contract](../../specification/runtime/VERSIONING.md) and [specification lock](../../spec-lock.json) define the compatibility target.
+Slider attachment effects keep input deformation separate from applied deformation
+only for affected slots. Edit input with `frame.deform(slot)`; inspect final state
+through `frame.slots` and `frame.appliedOrder`. `frame.bounds`, `containsPoint` and
+`intersectSegment` read final geometry, including clipping, without resampling.
 
-The public flow is:
+`updateGeometry()` eagerly produces CPU vertices. An adapter may pass a positive
+influence limit to request `draw.skinning` for undeformed, unclipped meshes. Core
+provides immutable binding attributes, the evaluated matrix palette and `skinningShader`
+GLSL math. Reading `draw.vertices` or a query still materializes the exact CPU result
+from that frame's matrix snapshot. GPU arithmetic uses device float precision;
+unsupported layouts, clipping and deformation keep the CPU path. Exports are unchanged.
 
 ```ts
-const data = RuntimeDataV1.fromJson(json, {
-  atlases,
-});
-const player = data.createPlayer({ executionMode: "performance" });
-player.playAnimation({ trackIndex: 0, animationId: "idle", looping: true });
-const frame = player.advance(1 / 60);
+import { Animation, AnimationState, BoneChannel, Skeleton, SkeletonData, Timeline } from "@cane-runtime/core";
+
+const idle = new Animation("idle", [new Timeline(BoneChannel.Rotation, [
+  { time: 0, value: -15 }, { time: 1, value: 15 },
+], "angle")]);
+const data = new SkeletonData([{ name: "root", parent: -1 }], [idle]);
+const skeleton = new Skeleton(data);
+const state = new AnimationState();
+state.set(0, idle, true);
+
+state.update(1 / 60);
+state.apply(skeleton);
+// Apply host pose controls here, before constraints and world evaluation.
+skeleton.updateWorld();
 ```
 
-`frame.renderPacket` contains final world geometry and final tint. A host must never apply `sourceAffine` to those vertices again.
+`load(input)` accepts Cane JSON, a `RuntimeDocument`, or binary bytes and returns a
+fully compiled asset. Hosts that need to overlap resource I/O can call `decode(input)`
+first, read `document.model.textures`, and pass the same document to `load` for
+validation and model construction. Dense binary tables remain typed views over the input;
+losslessly packed buffers expand once. JSON exports retain named model fields and
+carry the same lossless numeric blocks as Base64 strings. Programmatic documents
+can also supply plain or typed numeric arrays. JSON texture metadata is available
+before numeric blocks expand, so texture I/O can overlap model preparation.
+The exporter writes texture metadata first; the Pixi loader also overlaps image
+requests with the remainder of the JSON download when a response stream is available.
+`decode` alone does not validate the complete model.
 
-Skin attachment lookup treats the first declared Skin as the default fallback. When a non-empty selected Skin stack omits it, Core evaluates that default immediately before the selected stack without adding it to `activeSkinIds`/`sampledSkinIds` or Skin-member activation. An empty stack remains the explicit skinless/setup-only state. Path constraints retain authored bone-list sampling order but commit final driven worlds parent-first, so child-first chains cannot be overwritten by later ancestor propagation.
+`Timeline` also accepts packed `Float64Array` keys: seven numbers per key, in the order
+`time, value, curveKind, x1, y1, x2, y2`. Curve kinds are 0 (linear), 1 (stepped),
+2 (normalized controls), and 3 (value offsets from the corresponding endpoints).
+This programmatic input must contain complete keys in nondecreasing time order.
+Serialized exports instead contain prepared timeline slices validated by `load`.
+`Key[]` construction remains supported. Compilation neither changes nor retains source keys.
+Regenerate earlier development runtime exports, including array-based JSON. Native
+projects are unchanged. Account for transfer bytes when comparing network loading,
+separately from CPU parsing.
 
-`strict` is the default and publishes independently owned, deeply frozen DTOs. `performance` is for a trusted synchronous renderer: it caches grouped animation keys, uses binary key/path-distance lookup, and reuses animation-layer/event storage, sampling state, deform interpolation arrays, persistent override storage, Bone matrices, IK/Transform/Path/Physics workspaces, render inputs, attachments, frames, and packets. Core-generated normalized index arrays carry a weak, non-DTO mutation revision so TypeScript adapters can skip a duplicate per-frame index scan. Returned performance DTOs are ephemeral and may change on the next mutating call. Emitted events, mixing chains, clipping, deform-shape changes, Slider resampling, topology changes, convenience queries, explicit snapshots, and errors remain feature-proportional allocation paths; see [../../docs/PERFORMANCE.md](../../docs/PERFORMANCE.md).
+Compiled inputs use parent-first indices and valid bound channel offsets. Serialized
+input validation and format compilation belong at the loading boundary, not in frame
+loops. Shared data must not be mutated while instances are evaluating it. Instance
+arrays are borrowed until the next evaluation; copy them explicitly to retain a snapshot.
 
-Important API groups:
-
-- `RuntimeDataV1.fromJson(...)` / `fromCaneb(...)`, the frozen `catalog`, `validateDecodedTextureCatalog(...)` and the split-list `validateDecodedTextureSizes(...)`;
-- track, queue, blend, range, fade-out, advanceTime/apply/advance/seek and event operations;
-- ordered transient Bone replace/patch/additive and constraint changes between animation sampling and the single constraint solve;
-- persistent overrides, `beforeConstraints`/`afterConstraints`, stable Bone/Slot/Constraint handles, and typed lifecycle/user event listeners;
-- `RuntimeSkinBuilderV1`, `RuntimeAttachmentFactoryV1`, `RuntimeResourceTransactionV1`, instance isolation and full transaction rollback;
-- retained `RuntimeBoundsV1` AABB/polygon/point/segment/bounds queries over the current final pose;
-- root `move`/`teleport`/`preserveInertia`/`clearInertia` policies and all/per-constraint Physics reset;
-- ordered persistent/transient deterministic or custom final-geometry modifiers with topology validation and write statistics;
-- pose, geometry, sequence, path, Physics and Transform Match queries;
-- atomic authoring overrides and inverse vertex/weight/deform helpers;
-- `replaceProject(...)`, `reconcileProject(...)`, `cloneConfiguration()` and immutable frame snapshots.
-
-`advance(...)` is the JavaScript convenience API and returns the newly published frame. `advanceWithSampling(...)` returns a `RuntimeStepV1` compatible with the reference Runtime API shape; read its published frame from `player.frame`.
-
-See [Runtime API 1.2 migration](../../docs/MIGRATION_RUNTIME_API_1_2.md) for pose-control and Spine-style facade changes, [Runtime API 1.3 migration](../../docs/MIGRATION_RUNTIME_API_1_3.md) for shared SDK additions, and [compatibility policy](../../docs/COMPATIBILITY.md) for version guarantees.
-
-## Building from source
-
-See [source build instructions](../../docs/BUILDING.md).
+Tracks, transitions, events, IK, Transform, Slider, Path, Physics, attachments, clipping,
+animated deformation, composite skins, sequences and draw order are covered by the new
+capability tests. The loader accepts JSON or `.cane2`; the native editor compiler
+emits the same indexed representation. Independent Rust/TypeScript comparisons include
+combined constraints and real exported animations. See each adapter guide for its
+renderer and tooling support boundary. Numerical differences from Spine, including
+path arc sampling and Physics stepping, are explicit in the new contract.

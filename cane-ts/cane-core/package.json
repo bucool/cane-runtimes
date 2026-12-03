@@ -1,8 +1,8 @@
 {
   "name": "@cane-runtime/core",
-  "version": "0.1.0",
+  "version": "0.2.0-dev.1",
   "private": true,
-  "description": "Renderer-neutral TypeScript implementation of the Cane Runtime API.",
+  "description": "Renderer-neutral indexed animation kernel for Cane.",
   "license": "UNLICENSED",
   "type": "module",
   "sideEffects": false,
@@ -27,6 +27,7 @@
   ],
   "scripts": {
     "build": "tsc -b",
+    "prepack": "tsc -b",
     "typecheck": "tsc -b --pretty false"
   }
 }

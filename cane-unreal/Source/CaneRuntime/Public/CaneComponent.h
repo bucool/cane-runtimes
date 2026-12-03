@@ -1,52 +1,46 @@
 #pragma once
+
 #include "CoreMinimal.h"
-#include "ProceduralMeshComponent.h"
-#include "CaneTypes.h"
+#include "Components/MeshComponent.h"
+#include "CanePlayer.h"
 #include "CaneComponent.generated.h"
 
-class UCaneSkeletonAsset;
-class UCanePlayer;
-class UCaneSurface;
-struct FCaneSceneHandle;
-
-UENUM(BlueprintType)
-enum class ECaneSceneRendering : uint8 { DirectScene, IsolatedSurface };
+struct FCaneMeshData;
+struct FCaneFramePool;
 
 UCLASS(ClassGroup=(Cane), meta=(BlueprintSpawnableComponent))
-class CANERUNTIME_API UCaneComponent : public UProceduralMeshComponent
+class CANERUNTIME_API UCaneComponent : public UMeshComponent
 {
     GENERATED_BODY()
 public:
-    UCaneComponent(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
-    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Cane") TObjectPtr<UCaneSkeletonAsset> Asset;
-    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Cane|Display") ECaneSceneRendering Rendering = ECaneSceneRendering::DirectScene;
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, BlueprintSetter=SetBlendColorSpace, Category="Cane|Display") ECaneBlendColorSpace BlendColorSpace = ECaneBlendColorSpace::Gamma;
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cane") FString InitialAnimation;
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cane") bool bLoop = true;
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cane") bool bPaused = false;
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cane", meta=(ClampMin="0")) float PlaybackRate = 1;
-    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Cane", meta=(ClampMin="0.0001")) float UnitsPerCaneUnit = 1;
-    UPROPERTY(EditAnywhere, Category="Cane|Editor") bool bPreviewInEditor = false;
-    UPROPERTY(BlueprintReadOnly, Transient, Category="Cane") TObjectPtr<UCanePlayer> Player;
-    UPROPERTY(BlueprintReadOnly, Transient, Category="Cane") TObjectPtr<UCaneSurface> Surface;
-    UPROPERTY(BlueprintReadOnly, Transient, Category="Cane") FString LastError;
-    UFUNCTION(BlueprintCallable, Category="Cane") bool SetSkeleton(UCaneSkeletonAsset* InAsset);
-    UFUNCTION(BlueprintCallable, Category="Cane") bool Reinitialize();
-    UFUNCTION(BlueprintSetter, Category="Cane|Display") void SetBlendColorSpace(ECaneBlendColorSpace InColorSpace);
-    UFUNCTION(BlueprintCallable, Category="Cane") bool GetBoneWorldAxes(const FString& BoneId, FVector& Origin, FVector& AxisX, FVector& AxisY);
-    virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTick) override;
-    virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
-    const TSharedPtr<FCaneSceneHandle, ESPMode::ThreadSafe>& GetSceneHandle() const { return SceneHandle; }
-protected:
+    UCaneComponent();
+    virtual ~UCaneComponent() override;
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Cane") TObjectPtr<UCaneAsset> Asset;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cane") FString Animation;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cane") bool Loop = true;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cane") bool Playing = true;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cane") bool Preview = false;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cane") float DepthStep = .001f;
+    UFUNCTION(BlueprintCallable, Category="Cane") void SetAsset(UCaneAsset* NewAsset);
+    UFUNCTION(BlueprintPure, Category="Cane") UCanePlayer* GetPlayer();
+    UFUNCTION(BlueprintPure, Category="Cane") FTransform GetBoneWorldTransform(const FString& Bone) const;
+    UFUNCTION(BlueprintCallable, Category="Cane") bool SetBoneWorldPosition(const FString& Bone, FVector Position);
     virtual void OnRegister() override;
     virtual void OnUnregister() override;
+    virtual void TickComponent(float Delta, ELevelTick TickType, FActorComponentTickFunction* TickFunction) override;
+    virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
+    virtual FBoxSphereBounds CalcBounds(const FTransform& Transform) const override;
+    virtual int32 GetNumMaterials() const override;
+    virtual void GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool Debug = false) const override;
 #if WITH_EDITOR
     virtual void PostEditChangeProperty(FPropertyChangedEvent& Event) override;
 #endif
 private:
-    void ClearPresentation();
-    UFUNCTION() void UpdateFrame();
-    bool PrepareDirectFrame(UCanePlayer* InPlayer, TSharedPtr<FCaneSceneHandle, ESPMode::ThreadSafe>& Handle, FBox& OutBounds);
-    TSharedPtr<FCaneSceneHandle, ESPMode::ThreadSafe> SceneHandle;
-    FBox DirectBounds = FBox(FVector(-1), FVector(1));
+    UPROPERTY(Transient) TObjectPtr<UCanePlayer> Player;
+    UPROPERTY(Transient) TArray<TObjectPtr<class UMaterialInstanceDynamic>> RenderMaterials;
+    TSharedPtr<FCaneFramePool, ESPMode::ThreadSafe> Pool;
+    FBox LocalBounds = FBox(FVector(-1), FVector(1));
+    UFUNCTION() void FrameChanged();
+    void SyncMaterials();
+    TUniquePtr<FCaneMeshData> BuildFrame();
 };

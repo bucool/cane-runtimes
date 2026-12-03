@@ -1,6 +1,6 @@
 # Cane Lua Core
 
-Copy `cane.lua` and the `cane/` directory into a Lua 5.4 module search path. The Core uses standard Lua numbers, bit operations and `string.pack`. The same entry point accepts a binary string, v2 JSON text or a decoded v2 document.
+Copy `cane.lua` and the `cane/` directory into a Lua 5.4 module search path. The Core uses standard Lua numbers, bit operations and `string.pack`. The same entry point accepts a binary string, Cane JSON text or a decoded Cane document.
 
 ```lua
 local cane = require("cane")
@@ -31,4 +31,4 @@ Share loaded data across characters. Each character owns its pose, physics, acti
 - `cane.geometry(positions,starts,bones,weights)` creates geometry. Unweighted meshes supply only XY pairs. Weighted meshes supply a zero-based cumulative offset per vertex plus one final offset, and parallel one-based bones, weights and bone-local XY pairs per influence. `cane.regionAttachment(name,atlasRegion,...)` creates a trimmed or rotated region. Linked meshes share the same geometry table.
 - Read final world vertices, UVs, light/dark tint, texture, blend and indices from `character.frame.draws`. `frame:bounds(slot)`, `frame:contains(slot,x,y)` and `frame:intersect(slot,ax,ay,bx,by)` query visible geometry. `frame:clipping(slot,before)` returns the active clipping boundary. `character:point(slot)` reads an active point. `attachmentVertices` and `point(slot,attachment)` also work on explicitly selected base geometry.
 
-The [v2 format and evaluation contract](../../specification/runtime/RUNTIME_V2.md) defines individual channel units, constraint options, skin activation, sequence modes and event semantics.
+The [format and evaluation contract](../../specification/runtime/RUNTIME.md) defines individual channel units, constraint options, skin activation, sequence modes and event semantics.

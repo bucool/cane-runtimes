@@ -1,7 +1,7 @@
 # Cane C# Core
 
 Native, renderer-independent .NET Standard 2.1 implementation of the current
-[Cane v2 contract](../../specification/runtime/RUNTIME_V2.md).
+[Cane runtime contract](../../specification/runtime/RUNTIME.md).
 It has no Unity, Rust, native interop or third-party dependencies.
 
 Reference `Cane.Core.csproj` from a .NET application, or add this directory's

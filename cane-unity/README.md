@@ -1,6 +1,6 @@
 # Cane for Unity
 
-Native C# Core and a Unity 6.3 adapter for existing Cane v2 JSON and `.cane2`
+Native C# Core and a Unity 6.3 adapter for existing Cane JSON and `.cane2`
 exports. Validated with Unity 6000.3.23f1 on Windows x64 Mono and D3D11,
 including Gamma and Linear rendering.
 
@@ -361,7 +361,7 @@ Cane's top-left convention. The adapter does not solve bones or rebuild geometry
 Vertex tint remains floating point. Index buffers are reused when topology is
 unchanged; mesh capacity grows only when needed.
 
-The Unity project's Gamma/Linear setting chooses the composition space. V2 PMA
+The Unity project's Gamma/Linear setting chooses the composition space. PMA
 textures associate RGB with alpha in their declared storage space. When conversion
 is required, resources unpremultiply, transfer and premultiply per texel before
 filtering, retaining the converted texture. A Gamma project can use an sRGB PMA

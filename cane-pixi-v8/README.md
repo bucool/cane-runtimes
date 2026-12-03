@@ -2,198 +2,97 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
-High-performance PixiJS v8.18.1 adapter over `@cane-runtime/core`. It never samples animation or reapplies attachment transforms: Core supplies final world vertices, UVs, triangle order, tint and blend metadata.
+PixiJS **8.18.1** adapter for loading and rendering Cane skeletal animations.
 
-Use WebGL2 or WebGPU for the complete shader color path. Canvas2D has explicit tint and compositing limits; see the [renderer capability matrix](../docs/COMPATIBILITY.md).
+## Use
 
-## Default batch path
-
-`CanePixiRuntime` extends Pixi's `Container` and composes one or more internal `CanePixiBatchView` segments around Slot objects. It is the production-oriented path. Import this package before `Application.init(...)` so its `cane-v1` WebGL/WebGPU render pipe and batcher are registered before Pixi creates the renderer.
-
-The path provides:
-
-- one Pixi scene node per Cane instance;
-- persistent attachment records; Core-generated indices are borrowed through a weak mutation revision, while foreign packets use retained typed staging;
-- renderer-local batch elements retained by attachment record, so cached skin/sequence attachments are reused instead of reconstructed on every switch;
-- direct borrowing of Core position and UV arrays, with the single Y-axis conversion performed while Pixi packs its shared Buffer;
-- a 36-byte all-one-color layout, a 40-byte two-color-capable layout, and a device-derived texture count per batch with an eight-texture fallback;
-- cross-instance batching when texture capacity, blend state and render order permit;
-- one-color and two-color tint in the selected Gamma/Linear working space;
-- sRGB/linear and straight/premultiplied source declarations;
-- `normal`, exact-alpha `add-npm`, `multiply`, and `screen` Pixi blend mapping;
-- validation policies `once` (default), `always`, and `none`;
-- logical Buffer-upload, topology-repack and isolated draw-call counters.
-- renderer pipeline priming that keeps Pixi WebGPU's first custom geometry binding distinct from
-  the built-in batch geometry cache;
-- an official Pixi Canvas pipe that preserves Core geometry/UV/alpha/clipping while explicitly
-  declining shader-only light/dark and linear-light parity.
+Import before `Application.init` so Pixi registers the render pipes.
 
 ```ts
-import { Application, Assets } from "pixi.js";
-import { RuntimeDataV1 } from "@cane-runtime/core";
-import {
-  CanePixiRuntime,
-  CanePixiAssetV1,
-  CanePixiSchedulerV1,
-  PixiTextureStore,
-} from "@cane-runtime/pixi-v8";
+import { Application } from "pixi.js";
+import { Cane, loadAsset } from "@cane-runtime/pixi-v8";
 
-// Package import above registers the render pipe before renderer creation.
 const app = new Application();
-await app.init({ canvas, preference: "webgpu" });
-
-const data = RuntimeDataV1.fromJson(runtimeJson, {
-  atlases: atlasDocuments,
-});
-const player = data.createPlayer({ executionMode: "performance" });
-player.playAnimation({ trackIndex: 0, animationId: "idle", looping: true });
-
-// caneBatch is the default and preserves source bytes for the Cane shader.
-const textures = new PixiTextureStore({
-  baseUrl: "/assets/",
-  pipeline: "caneBatch",
-});
-await textures.preloadData(data);
-
-const character = new CanePixiRuntime({
-  player,
-  textures,
-  autoUpdate: false,
-  validationMode: "playOnce",
-});
-app.stage.addChild(character);
-
-// One listener and deterministic iteration order for all Cane instances.
-const scheduler = new CanePixiSchedulerV1({
-  ticker: app.ticker,
-  measureFrameTime: true,
-});
-scheduler.add(character);
+await app.init({ preference: "webgl" });
+const { asset, textures } = await loadAsset("/hero.cane2");
+const hero = new Cane(asset, textures);
+app.stage.addChild(hero);
+hero.state.set(0, asset.data.animations.get("walk")!, true);
+hero.useTicker(app.ticker);
 ```
 
-For one-call asset ownership, the package registers CANEB and Runtime JSON with
-`PIXI.Assets` at import time:
+`loadAsset` accepts the new JSON or binary export and loads its external images with
+Pixi Assets. Textures are shared, owned by Pixi Assets; destroying a character does
+not destroy them. Call `Assets.unload` when no user of the resource remains.
+Exported JSON puts texture metadata first. With a response stream, texture requests
+start while the remaining animation data downloads. Other JSON field orders and
+hosts without streaming use the full-document path. Texture requests begin before
+curve preparation, and native asynchronous image decoding can overlap that work.
+Cane selects its own Pixi texture parser with
+`preferWorkers: false`, avoiding worker startup for an atlas while preserving Pixi's
+image fallback and resource lifecycle. SVG, compressed textures and other formats
+retain Pixi's parser selection; other Pixi asset loads retain their settings.
+The returned promise waits for all textures and animations to be ready.
+Storage color space, alpha association, filtering, mipmaps and wrapping come from the
+exported texture records and are configured before upload. Resources sharing a URL
+must use the same settings, since Pixi Assets caches by URL. A lower-level `CaneView`
+accepts texture color-space records as its third constructor argument.
 
-```ts
-const asset = await Assets.load<CanePixiAssetV1>({
-  alias: "hero",
-  src: "/assets/hero.caneb",
-});
-const player = asset.data.createPlayer({ executionMode: "performance" });
-const character = new CanePixiRuntime({ player, textures: asset.textures });
-// Later: await Assets.unload("hero");
-```
+`Cane` owns an independent `Skeleton` and `AnimationState`. `update(deltaSeconds)`
+advances playback, evaluates constraints and final geometry, then marks the view dirty.
+Automatic updates are opt-in with `useTicker`; `useTicker(null)` stops them.
+`beforeWorldUpdate` runs after animation and before constraints for procedural controls.
+`afterGeometryUpdate` runs before projection for host edits to final draw buffers.
+`refresh()` only projects already evaluated geometry and never advances animation.
+Set `hero.onEvent` to receive animation keys and track lifecycle events after each
+evaluated frame. `Cane.update` consumes the event queue even without a callback, so
+unobserved events do not accumulate. Direct Core hosts consume `state.events` themselves.
 
-## Optional classic-browser bundle
+For example, `hero.skeleton.frame!.setAttachment(slotIndex, attachmentIndex)` replaces
+an attachment. Update world/geometry after changing host pose or skins, then refresh.
+All core lookup and animation controls remain available through `skeleton` and `state`.
 
-`pnpm run build` also emits `dist/iife/cane-pixi-v8.min.js`. It embeds the complete
-`@cane-runtime/core` implementation and the Pixi adapter, but deliberately keeps PixiJS external. Load the matching PixiJS global first; the bundle then installs its Assets and renderer extensions
-and exposes `globalThis.CanePixi`. The embedded renderer-neutral API is available as
-`CanePixi.Core`.
+## Rendering and slot objects
 
-```html
-<script src="/vendor/pixi.min.js"></script>
-<script src="/vendor/cane-pixi-v8.min.js"></script>
-<script>
-  (async () => {
-    const app = new PIXI.Application();
-    await app.init({ resizeTo: window, preference: "webgl" });
-    document.body.appendChild(app.canvas);
+One normal character uses one container and one batched view, regardless of attachment
+count. The view borrows final vertices and UVs, respects active buffer counts and retains
+numeric slot records. Static triangle indices are shared; mutable clipping indices are
+checked for topology changes. Rendering does not sample animation or recompute skinning.
+Cane's Y-up positions convert to Pixi's Y-down coordinates when GPU vertices are packed.
 
-    const asset = await PIXI.Assets.load({
-      alias: "hero",
-      src: "/assets/hero.caneb",
-    });
-    const player = asset.data.createPlayer({ executionMode: "performance" });
-    const hero = new CanePixi.CanePixiRuntime({
-      player,
-      textures: asset.textures,
-    });
-    app.stage.addChild(hero);
-    hero.playAnimation(0, "idle", true, 0.2);
-  })();
-</script>
-```
+`setSlotObject(slotIndex, object, followAttachment = true, before = false)` places a Pixi object after
+that slot, follows the slot bone, and retains the object's own local transform. It splits
+the draw list only at attached objects. Pass null to remove and retrieve the object.
+Set `before` to insert it before the slot's attachment and use the preceding clip boundary.
+Slot objects follow the evaluated clipping boundary, including concave polygons,
+deformation, reflected bones, inverse hulls and end-slot changes. Ordinary masks use
+stencil; nested inverse masks use Pixi's alpha-mask isolation to preserve parent masks.
+`destroy()` detaches slot objects; `destroy({children: true})` destroys them.
 
-The bundle throws a clear startup error when `globalThis.PIXI` is absent. Package metadata points
-the `unpkg` and `jsdelivr` fields at this file, while normal npm imports continue to use the
-tree-shakeable ESM entry.
+`CaneView` is the lower-level projection for hosts that manage their own skeletons.
+It accepts final `Draw` arrays; it does not own animation or textures.
 
-Do not negate `character.scale.y`; world Y is converted exactly once by the batcher. A `performance` player publishes ephemeral reused DTOs, so consume a frame immediately and copy only values that must survive the next update.
+WebGL2 and WebGPU support one/two-color tint, normal/additive/multiply/screen blending,
+straight and premultiplied textures, and gamma or linear composition. Set
+`hero.blendColorSpace = "linear"` for linear-light blending. Ordinary sRGB textures
+use hardware filtering; color-space conversion uses a separate sampling path.
+Canvas2D retains geometry, clipping, alpha and blend modes, but cannot provide exact
+RGB tint, two-color tint or linear composition. Read `CANE_PIXI_CANVAS_CAPABILITIES`
+before selecting that backend. Linear composition requires a destination with one
+sRGB-encoded rgba8unorm/bgra8unorm color attachment at mip/layer zero.
+Stencil masks and depth/stencil attachments are preserved on WebGL2 and WebGPU.
+WebGL2 linear composition requires `EXT_color_buffer_float`; an active raw scissor
+or partial color-write mask is not supported.
 
-## Texture and color contract
+## Build
 
-`CanePixiRuntime` and `CanePixiBatchView` accept `blendColorSpace: "gamma"`
-(default) or `"linear"`. The property can also be changed while paused:
+From this package, `pnpm run build` builds Core, TypeScript declarations and the browser
+IIFE. PixiJS remains external. The IIFE exports Core plus the adapter as `CanePixi` and
+expects Pixi as `globalThis.PIXI`. Build output stays under `dist/`.
 
-```ts
-character.blendColorSpace = "linear";
-character.blendColorSpace = "gamma";
-```
-
-This invalidates renderer batches without advancing the player. Gamma keeps the
-native batch path. Linear copies the current encoded backdrop into a floating-point
-working target, blends the ordered Cane geometry, and converts the complete result
-back to the original target. Multiply/Screen therefore include earlier Pixi content.
-Slot objects retain their native Pixi rendering between Cane segments. Linear adds
-two full-target transfers and a batch boundary per segment; it does not provide
-Gamma's cross-instance batching. Textures are normalized **before** interpolation
-in both profiles. See [rendering color spaces](../docs/RENDER_COLOR_SPACES.md).
-
-Linear requires WebGL2 with `EXT_color_buffer_float`, or WebGPU. It supports a
-single encoded `rgba8unorm`/`bgra8unorm` presentation target at mip/layer zero.
-Depth/stencil destinations and active host stencil/scissor/color-write masks are
-unsupported; Core's already-clipped packet geometry remains supported. Canvas2D
-explicitly rejects Linear. For transparent WebGL canvases, keep Pixi's default
-`useBackBuffer: false`: Pixi 8.18.1's optional back-buffer presentation blends over
-the previous canvas instead of replacing it.
-
-`PixiTextureStore` has two deliberately incompatible pipelines:
-
-- `caneBatch` is the default. It preserves decoded source bytes and lets the Cane shader interpret Runtime `colorSpace` and `alphaMode`, then emits the representation required by Pixi's blend state.
-- `pixiBasic` is only for the legacy `CanePixiView` plus `BasicPixiMeshFactory`. Pixi premultiplies straight-alpha images on upload for its built-in Mesh shader.
-
-A store is rejected if it is paired with the wrong view. Registered or cached textures are also checked for the expected Pixi source alpha mode, preventing the same URL from silently crossing pipelines with incompatible upload semantics.
-
-`preloadData(data)` loads direct images and every Atlas page, applies declared filter/wrap state, and validates decoded dimensions before rendering. `preload(packet)` is available when a host intentionally loads only currently visible resources.
-
-Stores share `PIXI.Assets` leases across instances and unload only after the final owner releases. Partial loads roll back and can be retried. External texture registrations remain host-owned unless
-`ownership: "store"` is explicit. `bindRendererContextLifecycle(renderer)` handles WebGL
-lost/restored events or WebGPU `device.lost`; retained sources upload lazily after renderer/device
-replacement.
-
-## Bone, Slot, clipping, Bounds, and diagnostics
-
-`addBoneObject` follows a final Bone matrix with the complete affine transform. `addSlotObject` inserts one or more foreign Pixi objects immediately before or after a Slot's
-current attachment while preserving Cane draw order and exposing the required batch split. Options
-control attachment-timeline visibility, an allow-list of visible attachments, inherited Slot alpha,
-and Core-authored clipping. `getSlotObject`, `querySlotObject`, `writeSlotObjects`,
-`removeSlotObject`, and `removeSlotObjects` provide lookup and lifecycle without exposing internal
-mounts.
-
-`getBonePosition`, `boneToGlobal`, and `globalToBone` perform the single Cane Y-up/Pixi Y-down
-conversion and preserve shear, reflection, negative scale, and arbitrary Pixi parent transforms. `runtime.bounds` wraps retained Core bounds with local/global AABB, point, and segment helpers; it
-never advances Core. `CanePixiDebugViewV1` optionally draws Bones, Bounding Boxes, clipping,
-draw-order labels, batch segments, and evaluation/CPU/upload statistics.
-
-Dynamic Skin/Attachment/Image/Atlas transactions, root Physics modes, and final-geometry modifiers
-are forwarded to the same Core controller. The adapter reprojects the returned frame but never
-performs another sample, constraint solve, clip, or geometry modification.
-
-## Multi-instance and instrumentation
-
-Use `CanePixiSchedulerV1` with runtimes created using `autoUpdate: false`. `scheduler.stats()` returns a cold-path aggregate of active geometry, logical vertex bytes, index repack bytes, and isolated draw estimates. `scheduler.frameTimes.snapshot()` allocates only when a report is requested; recording uses a fixed-capacity typed ring.
-
-`isolatedDrawCalls` is a deterministic estimate for one Cane view. The default `colorBatching: "instance"` policy selects the 40-byte family for the whole view whenever any active attachment needs two-color tint, avoiding intra-character color-family breaks and matching Spine Pixi's instance-level dark-tint strategy. `colorBatching: "attachment"` minimizes individual vertex size but can split alternating one/two-color attachments. Pixi may merge adjacent compatible views, so renderer-wide counters are the authority. `vertexUploadBytes` reports the chosen 36/40-byte logical contribution; it is not a driver-level transfer counter.
-
-Inactive attachment records and their renderer-local batch elements share the same frame-retained lifetime. Returning to a cached skin or sequence page reuses both objects; the intrusive LRU expires old records without scanning the complete cache on every frame.
-
-## Legacy Mesh compatibility path
-
-`CanePixiView` retains one Pixi `Mesh` per attachment for debugging or custom factory integration. The built-in `BasicPixiMeshFactory` accepts only one-color, sRGB, straight-alpha Runtime packets and requires `new PixiTextureStore({ pipeline: "pixiBasic" })`. It does not provide the strict Cane material envelope and does not share the batch path's scene-node or draw-call profile.
-
-See [Runtime API 1.2 migration](../docs/MIGRATION_RUNTIME_API_1_2.md) for the original game-control API, [Runtime API 1.3 migration](../docs/MIGRATION_RUNTIME_API_1_3.md) for dynamic resources/Bounds/Physics/final geometry, [compatibility policy](../docs/COMPATIBILITY.md) for backend limits, and [../../docs/PERFORMANCE.md](../docs/PERFORMANCE.md) for allocation boundaries and frame ownership.
-
-## Building from source
-
-See [source build instructions](../docs/BUILDING.md).
+The [runtime contract](../specification/runtime/RUNTIME.md) defines data,
+ownership and mathematical behavior. Core and native compiler tests cover exported
+geometry and queries. Renderer checks include actual WebGL2/WebGPU pixels, slot masks,
+linear composition and complete example controls; Canvas uses the limits above.
+Performance is workload- and device-dependent; measure full frames and startup
+separately as described in the [performance guide](../docs/PERFORMANCE.md).

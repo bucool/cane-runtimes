@@ -1,6 +1,6 @@
 {
   "name": "@cane-runtime/cane-ts",
-  "version": "0.1.0",
+  "version": "0.2.0-dev.1",
   "private": true,
   "description": "Independent TypeScript runtimes for Cane assets and JavaScript rendering engines.",
   "license": "UNLICENSED",
@@ -9,9 +9,9 @@
     "node": ">=20"
   },
   "scripts": {
-    "build": "pnpm --filter @cane-runtime/layaair-3.4.1 verify:sdk && pnpm --filter @cane-runtime/cocos-3.8.8 verify:sdk && tsc -b && pnpm --filter @cane-runtime/pixi-v8 bundle:iife && pnpm --filter @cane-runtime/layaair-3.4.1 bundle:iife && pnpm --filter @cane-runtime/cocos-3.8.8 bundle:editor",
+    "build": "tsc -b && pnpm --filter @cane-runtime/pixi-v8 bundle:iife",
     "clean": "tsc -b --clean",
-    "typecheck": "pnpm --filter @cane-runtime/layaair-3.4.1 verify:sdk && pnpm --filter @cane-runtime/cocos-3.8.8 verify:sdk && tsc -b --pretty false"
+    "typecheck": "tsc -b --pretty false"
   },
   "packageManager": "pnpm@11.1.1"
 }

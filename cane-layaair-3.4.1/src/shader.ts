@@ -1,245 +1,100 @@
-import type { RuntimeBlendModeV1 } from "@cane-runtime/core";
-import { assertCaneLayaWebRendererV1 } from "./engine.js";
+import { BlendMode, skinningShader } from "@cane-runtime/core";
+import { colorFunctions } from "./texture.js";
 
-export const CANE_LAYA_SHADER_NAME_V1 = "CaneRuntime2D_v1";
-
-const VERTEX_SHADER_V1 = /* glsl */ `
-#define SHADER_NAME CaneRuntime2DVS
-#define BASERENDER2D
+const vertex = (influences: number) => `
+${influences ? skinningShader(influences) : ""}
+#define a_position (${influences ? "caneSkinVertex()" : "a_canePosition"} * vec2(1.0, -1.0))
 #include "Sprite2DVertex.glsl";
-
-varying vec2 v_caneUv;
-varying vec4 v_caneLight;
-varying vec4 v_caneDarkFlags;
-varying vec4 v_caneNodeColor;
-
+varying vec4 v_dark;
 void main() {
-    v_caneUv = a_uv;
-    v_caneLight = a_color;
-    v_caneDarkFlags = a_caneDarkFlags;
+  vertexInfo info;
+  getVertexInfo(info);
+  v_texcoord = a_uv;
+  v_color = a_color;
+  v_dark = a_dark;
+  #ifdef LIGHT2D_ENABLE
+    lightAndShadow(info);
+  #endif
+  gl_Position = getPosition(a_position.xy);
+}`;
 
-    // BaseRenderNode2D supplies the complete inherited Sprite color/alpha.
-    v_caneNodeColor = u_baseRenderColor;
-    gl_Position = getPosition(a_position.xy);
-}
-`;
-
-const FRAGMENT_SHADER_V1 = /* glsl */ `
-#define SHADER_NAME CaneRuntime2DFS
-#define BASERENDER2D
-#if defined(GL_FRAGMENT_PRECISION_HIGH)
+const fragment = `
 precision highp float;
-#else
-precision mediump float;
-#endif
-
 #include "Sprite2DFrag.glsl";
-
-varying vec2 v_caneUv;
-varying vec4 v_caneLight;
-varying vec4 v_caneDarkFlags;
-varying vec4 v_caneNodeColor;
-
-float caneSrgbToLinear(float channel) {
-    if (channel <= 0.04045) return channel / 12.92;
-    return pow((channel + 0.055) / 1.055, 2.4);
-}
-
-float caneLinearToSrgb(float channel) {
-    if (channel <= 0.0031308) return channel * 12.92;
-    return 1.055 * pow(channel, 1.0 / 2.4) - 0.055;
-}
-
-vec3 caneDecodeSrgb(vec3 value) {
-    return vec3(
-        caneSrgbToLinear(value.r),
-        caneSrgbToLinear(value.g),
-        caneSrgbToLinear(value.b)
-    );
-}
-
-vec3 caneEncodeSrgb(vec3 value) {
-    return vec3(
-        caneLinearToSrgb(value.r),
-        caneLinearToSrgb(value.g),
-        caneLinearToSrgb(value.b)
-    );
-}
-
-bool caneFlag(float flags, float bit) {
-    return mod(floor(flags / bit), 2.0) >= 1.0;
-}
-
-// Convert individual texels before filtering. A canonical PMA atlas stores
-// sRGB-encoded linear-premultiplied RGB, not gamma-premultiplied RGB.
-vec4 caneWorkingTexel(vec2 texel, float flags) {
-    vec4 color = texture2D(u_baseRender2DTexture, (texel + 0.5) / u_CaneTextureInfo.xy);
-    bool textureLinear = caneFlag(flags, 2.0);
-    bool texturePremultiplied = caneFlag(flags, 4.0);
-    if (!textureLinear) color.rgb = caneDecodeSrgb(color.rgb);
-#ifdef GAMMASPACE
-    if (texturePremultiplied) {
-        color.rgb = color.a > 0.000001 ? color.rgb / color.a : vec3(0.0);
-    }
-    color.rgb = caneEncodeSrgb(clamp(color.rgb, vec3(0.0), vec3(1.0)));
-    if (texturePremultiplied) color.rgb *= color.a;
-#endif
-    return color;
-}
-
-vec4 caneWorkingSample(vec2 uv, float flags) {
-    vec2 point = uv * u_CaneTextureInfo.xy;
-    if (u_CaneTextureInfo.z < 0.5) return caneWorkingTexel(floor(point), flags);
-    point -= 0.5;
-    vec2 base = floor(point);
-    vec2 weight = fract(point);
-    return mix(
-        mix(caneWorkingTexel(base, flags), caneWorkingTexel(base + vec2(1.0, 0.0), flags), weight.x),
-        mix(caneWorkingTexel(base + vec2(0.0, 1.0), flags), caneWorkingTexel(base + vec2(1.0, 1.0), flags), weight.x),
-        weight.y
-    );
-}
-
+uniform sampler2D u_caneTexture;
+varying vec4 v_dark;
+${colorFunctions}
 void main() {
-    clip();
-    float flags = floor(v_caneDarkFlags.a + 0.5);
-    vec4 sampleColor = caneWorkingSample(v_caneUv, flags);
-    bool twoColor = caneFlag(flags, 1.0);
-    bool texturePremultiplied = caneFlag(flags, 4.0);
+  clip();
+  vec4 pixel = texture2D(u_caneTexture, v_texcoord);
+  pixel.rgb = pixel.a > 0.0 ? pixel.rgb / pixel.a : vec3(0.0);
+  vec3 light = v_color.rgb;
+  vec3 dark = v_dark.rgb;
+  #ifdef CANE_LINEAR_COLOR
+    light = caneToLinear(light);
+    dark = caneToLinear(dark);
+  #endif
+  pixel.rgb = pixel.rgb * light + (1.0 - pixel.rgb) * dark * v_dark.a;
+  pixel.a *= v_color.a * u_baseRenderColor.a;
+  pixel.rgb *= pixel.a;
+  #ifdef LIGHT2D_ENABLE
+    lightAndShadow(pixel);
+  #endif
+  gl_FragColor = pixel;
+}`;
 
-    float textureAlpha = sampleColor.a;
-    vec3 textureRgb = sampleColor.rgb;
-    if (texturePremultiplied) {
-        textureRgb = textureAlpha > 0.000001
-            ? textureRgb / textureAlpha
-            : vec3(0.0);
-    }
-
-    vec3 light = v_caneLight.rgb;
-    vec3 dark = v_caneDarkFlags.rgb;
-    vec4 nodeColor = v_caneNodeColor;
-#ifdef GAMMASPACE
-    nodeColor.rgb = caneEncodeSrgb(nodeColor.rgb);
-#else
-    light = caneDecodeSrgb(light);
-    dark = caneDecodeSrgb(dark);
-#endif
-    vec3 straightRgb = textureRgb * light;
-    if (twoColor) straightRgb = dark + (light - dark) * textureRgb;
-    straightRgb = clamp(straightRgb, vec3(0.0), vec3(1.0));
-    float outputAlpha = clamp(textureAlpha * v_caneLight.a, 0.0, 1.0);
-
-    // The custom blend states consume premultiplied output. Sprite hierarchy
-    // color/alpha is also premultiplied, matching BaseRenderNode2D semantics.
-    nodeColor.rgb *= nodeColor.a;
-    gl_FragColor = vec4(straightRgb * outputAlpha, outputAlpha) * nodeColor;
-}
-`;
-
-let shaderInstalledV1 = false;
-
-/** Registers the exact LayaAir 3.4.1 Mesh2D shader once per engine realm. */
-export function installCaneLayaShaderV1(): void {
-  assertCaneLayaWebRendererV1("layaInstallShader");
-  // LayaAir 3.4.1 declares `find()` as non-null but returns `undefined` for an
-  // unknown shader. Check truthiness instead of comparing only with `null`.
-  const existing = Laya.Shader3D.find(CANE_LAYA_SHADER_NAME_V1);
-  if (shaderInstalledV1 && existing != null) return;
-  if (existing != null) {
-    shaderInstalledV1 = true;
-    return;
+const declarations = new Map<number, Laya.VertexDeclaration[]>();
+function shaderName(bones: number, influences: number): string { return influences ? `Cane2D_${bones}_${influences}` : "Cane2D"; }
+export function vertexDeclaration(influences = 0, bones = 0): Laya.VertexDeclaration[] {
+  const name = shaderName(bones, influences);
+  if (!Laya.Shader3D.find(name)) {
+    const shader = Laya.Shader3D.add(name);
+    shader.shaderType = Laya.ShaderFeatureType.D2_BaseRenderNode2D;
+    const type = Laya.ShaderDataType, base = influences || 1;
+    const attributes: {[name: string]: [number, Laya.ShaderDataType]} = {
+      a_uv: [base, type.Vector2], a_color: [base + 1, type.Vector4], a_dark: [base + 2, type.Vector4],
+    };
+    const uniforms: {[name: string]: Laya.ShaderDataType} = {u_caneTexture:type.Texture2D};
+    if (influences) {
+      for (let i = 0; i < influences; i++) attributes[`a_bind${i}`] = [i,type.Vector4];
+      attributes.a_placement = [base + 3,type.Vector2]; uniforms[`u_caneBones[${bones * 2}]`] = type.Vector4;
+    } else attributes.a_canePosition = [0,type.Vector2];
+    const sub = new Laya.SubShader(attributes, uniforms);
+    shader.addSubShader(sub);
+    sub.addShaderPass(vertex(influences), fragment);
   }
-  const attributes: { [name: string]: [number, Laya.ShaderDataType] } = {
-    a_position: [Laya.VertexMesh.MESH_POSITION0, Laya.ShaderDataType.Vector4],
-    a_color: [Laya.VertexMesh.MESH_COLOR0, Laya.ShaderDataType.Vector4],
-    a_uv: [Laya.VertexMesh.MESH_TEXTURECOORDINATE0, Laya.ShaderDataType.Vector2],
-    a_caneDarkFlags: [Laya.VertexMesh.MESH_CUSTOME0, Laya.ShaderDataType.Vector4],
-  };
-  const shader = Laya.Shader3D.add(CANE_LAYA_SHADER_NAME_V1, false, false);
-  shader.shaderType = Laya.ShaderFeatureType.D2_BaseRenderNode2D;
-  const subShader = new Laya.SubShader(attributes, {
-    u_CaneTextureInfo: Laya.ShaderDataType.Vector4,
-  }, {});
-  shader.addSubShader(subShader);
-  subShader.addShaderPass(VERTEX_SHADER_V1, FRAGMENT_SHADER_V1);
-  shaderInstalledV1 = true;
+  let declaration = declarations.get(influences);
+  if (!declaration) {
+    const format = Laya.VertexElementFormat, base = influences || 1;
+    const positions = influences ? Array.from({length:influences}, (_, i) => new Laya.VertexElement(i * 16,format.Vector4,i)) :
+      [new Laya.VertexElement(0,format.Vector2,0)];
+    const attributes = [new Laya.VertexElement(0,format.Vector2,base),new Laya.VertexElement(8,format.Vector4,base + 1),
+      new Laya.VertexElement(24,format.Vector4,base + 2)];
+    if (influences) attributes.push(new Laya.VertexElement(40,format.Vector2,base + 3));
+    declaration = [new Laya.VertexDeclaration(influences ? influences * 16 : 8,positions),
+      new Laya.VertexDeclaration(influences ? 48 : 40,attributes)];
+    declarations.set(influences,declaration);
+  }
+  return declaration;
 }
 
-/** Retained material states per texture/blend; texel size is needed for working-space filtering. */
-export class CaneLayaMaterialSetV1 {
-  readonly #materials = new Map<Laya.Texture2D, Map<RuntimeBlendModeV1, Laya.Material>>();
-  readonly #textureInfo = new Laya.Vector4();
-  #destroyed = false;
-
-  constructor() {
-    installCaneLayaShaderV1();
-  }
-
-  get(blendMode: RuntimeBlendModeV1, texture: Laya.Texture2D = Laya.Texture2D.whiteTexture): Laya.Material {
-    if (this.#destroyed) throw new Error("CaneLayaMaterialSetV1 is destroyed.");
-    let states = this.#materials.get(texture);
-    if (states === undefined) {
-      // Drop entries whose texture was replaced after a context restore.
-      for (const [previous, materials] of this.#materials) {
-        if (!previous.destroyed) continue;
-        for (const material of materials.values()) if (!material.destroyed) material.destroy();
-        this.#materials.delete(previous);
-      }
-      states = new Map();
-      this.#materials.set(texture, states);
-    }
-    let material = states.get(blendMode);
-    if (material === undefined) {
-      material = createMaterialV1(blendMode);
-      states.set(blendMode, material);
-    }
-    this.#textureInfo.setValue(texture.width, texture.height,
-      texture.filterMode === Laya.FilterMode.Point ? 0 : 1, 0);
-    material.setVector4("u_CaneTextureInfo", this.#textureInfo);
-    return material;
-  }
-
-  destroy(): void {
-    if (this.#destroyed) return;
-    this.#destroyed = true;
-    for (const states of this.#materials.values()) {
-      for (const material of states.values()) if (!material.destroyed) material.destroy();
-    }
-    this.#materials.clear();
-  }
-}
-
-function createMaterialV1(blendMode: RuntimeBlendModeV1): Laya.Material {
-  if (!["normal", "add", "multiply", "screen"].includes(blendMode)) {
-    throw new Error(`Unsupported Cane blend mode '${blendMode}'.`);
-  }
+export function createMaterial(texture: Laya.BaseTexture, blend: BlendMode, linear: boolean,
+  template?: Laya.Material, bones = 0, influences = 0): Laya.Material {
+  vertexDeclaration(influences,bones);
+  const material = template ? template.clone() : new Laya.Material();
+  if (!template) material.setShaderName(shaderName(bones,influences));
+  material.setTexture("u_caneTexture", texture);
+  material.setDefine(Laya.Shader3D.getDefineByName("CANE_LINEAR_COLOR"), linear);
   const state = Laya.RenderState;
-  const material = new Laya.Material();
-  material.name = `Cane:${blendMode}`;
-  material.setShaderName(CANE_LAYA_SHADER_NAME_V1);
-  material.renderQueue = Laya.Material.RENDERQUEUE_TRANSPARENT;
   material.depthWrite = false;
   material.depthTest = state.DEPTHTEST_OFF;
   material.cull = state.CULL_NONE;
   material.blend = state.BLEND_ENABLE_SEPERATE;
-  material.blendEquationRGB = state.BLENDEQUATION_ADD;
-  material.blendEquationAlpha = state.BLENDEQUATION_ADD;
+  material.blendEquationRGB = material.blendEquationAlpha = state.BLENDEQUATION_ADD;
+  material.blendSrcRGB = blend === BlendMode.Multiply ? state.BLENDPARAM_DST_COLOR : state.BLENDPARAM_ONE;
+  material.blendDstRGB = blend === BlendMode.Additive ? state.BLENDPARAM_ONE :
+    blend === BlendMode.Screen ? state.BLENDPARAM_ONE_MINUS_SRC_COLOR : state.BLENDPARAM_ONE_MINUS_SRC_ALPHA;
   material.blendSrcAlpha = state.BLENDPARAM_ONE;
-  material.blendDstAlpha = blendMode === "add"
-    ? state.BLENDPARAM_ONE
-    : state.BLENDPARAM_ONE_MINUS_SRC_ALPHA;
-
-  if (blendMode === "normal" || blendMode === "add") {
-    material.blendSrcRGB = state.BLENDPARAM_ONE;
-    material.blendDstRGB = blendMode === "add"
-      ? state.BLENDPARAM_ONE
-      : state.BLENDPARAM_ONE_MINUS_SRC_ALPHA;
-  } else if (blendMode === "multiply") {
-    material.blendSrcRGB = state.BLENDPARAM_DST_COLOR;
-    material.blendDstRGB = state.BLENDPARAM_ONE_MINUS_SRC_ALPHA;
-  } else {
-    material.blendSrcRGB = state.BLENDPARAM_ONE;
-    material.blendDstRGB = state.BLENDPARAM_ONE_MINUS_SRC_COLOR;
-  }
+  material.blendDstAlpha = blend === BlendMode.Additive ? state.BLENDPARAM_ONE : state.BLENDPARAM_ONE_MINUS_SRC_ALPHA;
   return material;
 }

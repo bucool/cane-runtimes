@@ -1,21 +1,18 @@
 {
   "name": "cane-runtime",
-  "version": "0.1.0-alpha.1",
+  "version": "0.2.0",
   "package_version": 2,
   "title": "Cane Runtime",
-  "description": "Cane skeletal animation for Cocos Creator 3.8.8.",
-  "author": "Cane",
-  "editor": ">=3.8.8 <=3.8.8",
-  "type": "commonjs",
+  "description": "Import Cane exports without changing animation or texture contents.",
   "main": "./main.cjs",
   "contributions": {
-    "scene": {"script":"./scene.cjs"},
-    "inspector": {"section":{"node":{"cane.CaneSkeleton":"./inspector.cjs"}}},
+    "menu": [{ "path": "Cane", "label": "Import animation… / 导入动画…", "message": "import-dialog" }],
+    "messages": {
+      "import-dialog": { "methods": ["importDialog"] },
+      "import-file": { "methods": ["importFile"] }
+    },
     "asset-db": {
-      "script": "./asset-db.cjs",
-      "global-hook": ["beforePreStart"],
-      "asset-handler": [{"name":"cane-skeleton", "handler":"registerCaneHandler", "extnames":[".json", ".caneb"]}],
-      "mount": {"path":"./dist/assets", "name":"cane-runtime", "readonly":true, "visible":true}
+      "mount": { "path": "./assets", "readonly": true }
     }
   }
 }

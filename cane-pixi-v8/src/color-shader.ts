@@ -1,100 +1,155 @@
 import { generateTextureBatchBit, generateTextureBatchBitGl, type HighShaderBit } from "pixi.js";
 
-export const FLAG_LINEAR_BLEND_V1 = 16;
+export const FLAG_LINEAR_BLEND = 16;
 
-/** Convert canonical texels before filtering; both batch families share this path. */
-export function caneTextureBitV1(maxTextures: number, light: boolean, gpu: boolean): HighShaderBit {
+/**
+ * Standard sRGB textures use hardware filtering. Conversion between texture and
+ * working color spaces occurs before filtering; both batch families share it.
+ * Keep texture selection inside a runtime-bounded tap loop and color conversion
+ * outside that selection. Passing each sampler to a four-tap color function
+ * makes drivers inline the entire conversion for every texture slot, delaying
+ * the first frame by seconds. This preserves texel addressing and interpolation.
+ */
+export function caneTextureBit(maxTextures: number, light: boolean, gpu: boolean): HighShaderBit {
   const base = gpu ? generateTextureBatchBit(maxTextures) : generateTextureBatchBitGl(maxTextures);
-  const flags = light ? (gpu ? "vCaneFlags" : "floor(vCaneFlags + 0.5)")
-    : (gpu ? "u32(round(vDarkAndFlags.a * 255.0))" : "floor(vDarkAndFlags.a * 255.0 + 0.5)");
+  const flags = light ? "vCaneFlags"
+    : (gpu ? "u32(round(vDarkAndFlags.a * 255.0))" : "uint(vDarkAndFlags.a * 255.0 + 0.5)");
   const main = Array.from({ length: maxTextures }, (_, i) => gpu
-    ? `${i === 0 ? "if" : "else if"} (vTextureId == ${i}u) { outColor = caneSample(textureSource${i + 1}, vUV, ${flags}, vCaneSampling, caneFootprint); }`
-    : `${i === 0 ? "if" : "else if"} (vTextureId < ${i}.5) { outColor = caneSample(uTextures[${i}], vUV, ${flags}, vCaneSampling, caneFootprint); }`).join("\n");
+    ? `${i === 0 ? "if" : "else if"} (vTextureId == ${i}u) { caneRaw = textureLoad(textureSource${i + 1}, canePosition, 0); }`
+    : `${i === 0 ? "if" : "else if"} (vTextureId < ${i}.5) { caneRaw = texelFetch(${maxTextures === 1 ? "uCaneSingleTexture" : `uTextures[${i}]`}, canePosition, 0); }`).join("\n");
+  const dimensions = Array.from({ length: maxTextures }, (_, i) => gpu
+    ? `${i === 0 ? "if" : "else if"} (vTextureId == ${i}u) { caneSize = vec2<f32>(textureDimensions(textureSource${i + 1}, 0)); }`
+    : `${i === 0 ? "if" : "else if"} (vTextureId < ${i}.5) { caneSize = vec2(textureSize(${maxTextures === 1 ? "uCaneSingleTexture" : `uTextures[${i}]`}, 0)); }`).join("\n");
+  const filter = `caneRaw = caneConvert(caneRaw, ${flags});
+          if ((caneTap & 1) == 0) { caneLeft = caneRaw; }
+          else {
+            caneRaw = mix(caneLeft, caneRaw, caneFraction.x);
+            if (caneTap == 1) { outColor = caneRaw; }
+            else { outColor = mix(outColor, caneRaw, caneFraction.y); }
+          }`;
   return {
     name: `cane-textures-${light ? "light" : "two-color"}`,
     vertex: {
       ...base.vertex,
       header: `${base.vertex?.header ?? ""}\n${gpu
-        ? "@in aCaneSampling: vec3<f32>; @out @interpolate(flat) vCaneSampling: vec3<f32>;"
-        : "in vec3 aCaneSampling; out vec3 vCaneSampling;"}`,
-      main: `${base.vertex?.main ?? ""}\nvCaneSampling = aCaneSampling;`,
+        ? "@out @interpolate(flat) vCaneSampling: u32;"
+        : "flat out uint vCaneSampling;"}`,
+      main: `${base.vertex?.main ?? ""}\nvCaneSampling = ${gpu ? "aTextureIdAndRound.x" : "uint(aTextureIdAndRound.x + .5)"} >> 6u;`,
     },
     fragment: {
-      header: `${base.fragment?.header ?? ""}\n${gpu
-        ? "@in @interpolate(flat) vCaneSampling: vec3<f32>;"
-        : "in vec3 vCaneSampling;"}\n${gpu ? SAMPLE_WGSL : SAMPLE_GLSL}`,
-      main: `${gpu
-        ? "let caneFootprint = max(length(dpdx(vUV * vCaneSampling.xy)), length(dpdy(vUV * vCaneSampling.xy)));"
-        : "float caneFootprint = max(length(dFdx(vUV * vCaneSampling.xy)), length(dFdy(vUV * vCaneSampling.xy)));"}\n${main}`,
+      header: `${!gpu && maxTextures === 1
+        ? base.fragment!.header!.replace("uTextures[1]", "uCaneSingleTexture")
+        : base.fragment?.header ?? ""}\n${gpu
+        ? "@in @interpolate(flat) vCaneSampling: u32;"
+        : "flat in uint vCaneSampling;"}\n${gpu ? SAMPLE_WGSL : SAMPLE_GLSL}`,
+      main: gpu ? /* wgsl */`
+        var uvDx = dpdx(vUV);
+        var uvDy = dpdy(vUV);
+        if ((${flags} & 18u) == 0u) {
+          ${base.fragment!.main!.replace(/var uvD[xy] = dpd[xy]\(vUV\);/g, "")}
+        } else {
+        let caneSettings = vCaneSampling;
+        var caneSize = vec2<f32>(1.0);
+        ${dimensions}
+        let caneFootprint = max(length(uvDx * caneSize), length(uvDy * caneSize));
+        let caneInterpolate = (caneSettings & select(2u, 1u, caneFootprint > 1.0)) != 0u;
+        let canePoint = vUV * caneSize - select(vec2<f32>(0.0), vec2<f32>(0.5), caneInterpolate);
+        let canePixel = vec2<i32>(floor(canePoint));
+        let caneP0 = canePixelAddress(canePixel, caneSize, caneSettings);
+        let caneP1 = canePixelAddress(canePixel + vec2<i32>(1), caneSize, caneSettings);
+        var caneLeft = vec4<f32>(0.0);
+        let caneFraction = fract(canePoint);
+        let caneTapCount = select(1, 4, caneInterpolate);
+        for (var caneTap = 0; caneTap < caneTapCount; caneTap++) {
+          let canePosition = vec2<i32>(select(caneP0.x, caneP1.x, (caneTap & 1) != 0),
+            select(caneP0.y, caneP1.y, caneTap >= 2));
+          var caneRaw = vec4<f32>(0.0);
+          ${main}
+          ${filter}
+        }
+        if (!caneInterpolate) { outColor = caneLeft; }
+        }
+      ` : /* glsl */`
+        if ((${flags} & 18u) == 0u) {
+          ${maxTextures === 1 ? base.fragment!.main!.replaceAll("uTextures[0]", "uCaneSingleTexture") : base.fragment!.main}
+        } else {
+        uint caneSettings = vCaneSampling;
+        vec2 caneSize = vec2(1.0);
+        ${dimensions}
+        float caneFootprint = max(length(dFdx(vUV * caneSize)), length(dFdy(vUV * caneSize)));
+        bool caneInterpolate = caneHas(caneSettings, caneFootprint > 1.0 ? 1u : 2u);
+        vec2 canePoint = vUV * caneSize - (caneInterpolate ? .5 : 0.0);
+        vec2 canePixel = floor(canePoint);
+        ivec2 caneP0 = canePixelAddress(canePixel, caneSize, caneSettings);
+        ivec2 caneP1 = canePixelAddress(canePixel + 1.0, caneSize, caneSettings);
+        vec4 caneLeft = vec4(0.0);
+        vec2 caneFraction = fract(canePoint);
+        int caneTapCount = caneInterpolate ? 4 : 1;
+        for (int caneTap = 0; caneTap < caneTapCount; caneTap++) {
+          ivec2 canePosition = ivec2((caneTap & 1) != 0 ? caneP1.x : caneP0.x,
+            caneTap >= 2 ? caneP1.y : caneP0.y);
+          vec4 caneRaw = vec4(0.0);
+          ${main}
+          ${filter}
+        }
+        if (!caneInterpolate) { outColor = caneLeft; }
+        }
+      `,
     },
   };
 }
 
-const SAMPLE_GLSL = `
-float caneDecodeChannel(float c) { return c <= .04045 ? c / 12.92 : pow((c + .055) / 1.055, 2.4); }
-float caneEncodeChannel(float c) { return c <= .0031308 ? c * 12.92 : 1.055 * pow(c, 1.0 / 2.4) - .055; }
-vec3 caneDecode(vec3 c) { return vec3(caneDecodeChannel(c.r), caneDecodeChannel(c.g), caneDecodeChannel(c.b)); }
-vec3 caneEncode(vec3 c) { return vec3(caneEncodeChannel(c.r), caneEncodeChannel(c.g), caneEncodeChannel(c.b)); }
-bool caneHas(float flags, float bit) { return mod(floor(flags / bit), 2.0) >= 1.0; }
+const COLOR_GLSL = `
+vec3 caneDecode(vec3 c) { return mix(c / 12.92, pow((c + .055) / 1.055, vec3(2.4)), greaterThan(c, vec3(.04045))); }
+vec3 caneEncode(vec3 c) { return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - .055, greaterThan(c, vec3(.0031308))); }
+bool caneHas(uint flags, uint bit) { return (flags & bit) != 0u; }
+`;
+const SAMPLE_GLSL = `${COLOR_GLSL}
 float caneAddress(float p, float size, float mode) {
   if (mode < .5) return clamp(p, 0.0, size - 1.0);
   float period = mode < 1.5 ? size : size * 2.0;
   float wrapped = mod(p, period);
   return mode > 1.5 && wrapped >= size ? period - 1.0 - wrapped : wrapped;
 }
-vec4 caneTexel(sampler2D tex, vec2 p, vec3 info, float flags) {
-  float settings = floor(info.z + .5);
-  vec2 pixel = vec2(caneAddress(p.x, info.x, mod(floor(settings / 4.0), 4.0)),
-                    caneAddress(p.y, info.y, floor(settings / 16.0)));
-  vec4 c = texelFetch(tex, ivec2(pixel), 0);
-  if (!caneHas(flags, 2.0)) c.rgb = caneDecode(c.rgb);
-  if (!caneHas(flags, 16.0)) {
-    if (caneHas(flags, 4.0)) c.rgb = c.a > .000001 ? caneEncode(c.rgb / c.a) * c.a : vec3(0.0);
-    else c.rgb = caneEncode(c.rgb);
+ivec2 canePixelAddress(vec2 p, vec2 size, uint settings) {
+  return ivec2(caneAddress(p.x, size.x, float((settings >> 2u) & 3u)),
+               caneAddress(p.y, size.y, float(settings >> 4u)));
+}
+vec4 caneConvert(vec4 c, uint flags) {
+  if (caneHas(flags, 2u) != caneHas(flags, 16u)) {
+    bool pma = caneHas(flags, 4u);
+    if (pma) c.rgb = c.a > .000001 ? c.rgb / c.a : vec3(0.0);
+    c.rgb = caneHas(flags, 16u) ? caneDecode(c.rgb) : caneEncode(c.rgb);
+    if (pma) c.rgb *= c.a;
   }
   return c;
 }
-vec4 caneSample(sampler2D tex, vec2 uv, float flags, vec3 info, float footprint) {
-  float settings = floor(info.z + .5);
-  bool interpolate = caneHas(settings, footprint > 1.0 ? 1.0 : 2.0);
-  if (!interpolate) return caneTexel(tex, floor(uv * info.xy), info, flags);
-  vec2 point = uv * info.xy - .5, p = floor(point), f = fract(point);
-  return mix(mix(caneTexel(tex, p, info, flags), caneTexel(tex, p + vec2(1,0), info, flags), f.x),
-             mix(caneTexel(tex, p + vec2(0,1), info, flags), caneTexel(tex, p + vec2(1,1), info, flags), f.x), f.y);
-}
+
 `;
 
-const SAMPLE_WGSL = `
-fn caneDecodeChannel(c: f32) -> f32 { if (c <= .04045) { return c / 12.92; } return pow((c + .055) / 1.055, 2.4); }
-fn caneEncodeChannel(c: f32) -> f32 { if (c <= .0031308) { return c * 12.92; } return 1.055 * pow(c, 1.0 / 2.4) - .055; }
-fn caneDecode(c: vec3<f32>) -> vec3<f32> { return vec3<f32>(caneDecodeChannel(c.r), caneDecodeChannel(c.g), caneDecodeChannel(c.b)); }
-fn caneEncode(c: vec3<f32>) -> vec3<f32> { return vec3<f32>(caneEncodeChannel(c.r), caneEncodeChannel(c.g), caneEncodeChannel(c.b)); }
+const COLOR_WGSL = `
+fn caneDecode(c: vec3<f32>) -> vec3<f32> { return select(c / 12.92, pow((c + .055) / 1.055, vec3<f32>(2.4)), c > vec3<f32>(.04045)); }
+fn caneEncode(c: vec3<f32>) -> vec3<f32> { return select(c * 12.92, 1.055 * pow(c, vec3<f32>(1.0 / 2.4)) - .055, c > vec3<f32>(.0031308)); }
+`;
+const SAMPLE_WGSL = `${COLOR_WGSL}
 fn caneAddress(p: i32, size: i32, mode: u32) -> i32 {
   if (mode == 0u) { return clamp(p, 0, size - 1); }
   let period = select(size, size * 2, mode == 2u);
   let wrapped = ((p % period) + period) % period;
   return select(wrapped, period - 1 - wrapped, mode == 2u && wrapped >= size);
 }
-fn caneTexel(tex: texture_2d<f32>, p: vec2<i32>, info: vec3<f32>, flags: u32) -> vec4<f32> {
-  let settings = u32(round(info.z));
-  let pixel = vec2<i32>(caneAddress(p.x, i32(info.x), (settings >> 2u) & 3u), caneAddress(p.y, i32(info.y), settings >> 4u));
-  var c = textureLoad(tex, pixel, 0);
-  if ((flags & 2u) == 0u) { c = vec4<f32>(caneDecode(c.rgb), c.a); }
-  if ((flags & 16u) == 0u) {
-    if ((flags & 4u) != 0u) {
-      if (c.a > .000001) { c = vec4<f32>(caneEncode(c.rgb / c.a) * c.a, c.a); }
-      else { c = vec4<f32>(0.0, 0.0, 0.0, c.a); }
-    } else { c = vec4<f32>(caneEncode(c.rgb), c.a); }
+fn canePixelAddress(p: vec2<i32>, size: vec2<f32>, settings: u32) -> vec2<i32> {
+  return vec2<i32>(caneAddress(p.x, i32(size.x), (settings >> 2u) & 3u), caneAddress(p.y, i32(size.y), settings >> 4u));
+}
+fn caneConvert(value: vec4<f32>, flags: u32) -> vec4<f32> {
+  var c = value;
+  if (((flags & 2u) != 0u) != ((flags & 16u) != 0u)) {
+    let pma = (flags & 4u) != 0u;
+    if (pma) { c = vec4<f32>(select(vec3<f32>(0.0), c.rgb / max(c.a, .000001), c.a > .000001), c.a); }
+    c = vec4<f32>(select(caneEncode(c.rgb), caneDecode(c.rgb), (flags & 16u) != 0u), c.a);
+    if (pma) { c = vec4<f32>(c.rgb * c.a, c.a); }
   }
   return c;
 }
-fn caneSample(tex: texture_2d<f32>, uv: vec2<f32>, flags: u32, info: vec3<f32>, footprint: f32) -> vec4<f32> {
-  let settings = u32(round(info.z));
-  let interpolate = (settings & select(2u, 1u, footprint > 1.0)) != 0u;
-  if (!interpolate) { return caneTexel(tex, vec2<i32>(floor(uv * info.xy)), info, flags); }
-  let point = uv * info.xy - .5;
-  let p = vec2<i32>(floor(point)); let f = fract(point);
-  return mix(mix(caneTexel(tex, p, info, flags), caneTexel(tex, p + vec2<i32>(1,0), info, flags), f.x),
-             mix(caneTexel(tex, p + vec2<i32>(0,1), info, flags), caneTexel(tex, p + vec2<i32>(1,1), info, flags), f.x), f.y);
-}
+
 `;

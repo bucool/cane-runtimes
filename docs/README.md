@@ -1,27 +1,13 @@
 # Runtime documentation
 
-## Shared guides
+- [Building and installing from source](BUILDING.md)
+- [Supported engines](COMPATIBILITY.md)
+- [Architecture](ARCHITECTURE.md), [evaluation and performance](PERFORMANCE.md), [color spaces](RENDER_COLOR_SPACES.md)
+- [Animation format and runtime contract](../specification/README.md)
 
-- [Building from source](BUILDING.md)
-- [Architecture](ARCHITECTURE.md)
-- [Compatibility](COMPATIBILITY.md)
-- [Performance and ownership](PERFORMANCE.md)
-- [Runtime API 1.2 migration](MIGRATION_RUNTIME_API_1_2.md)
-- [Runtime API 1.3 migration](MIGRATION_RUNTIME_API_1_3.md)
-- [Format and algorithm specifications](../specification/README.md)
-
-## Language and engine APIs
-
-- [Three.js r184](../cane-three/README.md) and [TypeScript v2 Core](../cane-ts/cane-core-v2/README.md)
-- [TapTap Maker / UrhoX](../cane-urhox/README.md) and [Lua Core](../cane-lua/cane-core/README.md)
-- [TypeScript v1 Core](../cane-ts/cane-core/README.md)
-- [PixiJS](../cane-pixi-v8/README.md)
-- [LayaAir API](../cane-layaair-3.4.1/docs/API.md)
-- [Cocos API](../cane-cocos-3.8.8/docs/API.md)
-- [C# Core](../cane-csharp/cane-core/README.md)
-- [Unity scene and Canvas](../cane-unity/README.md)
-- [Unity URP](../cane-unity-urp/README.md)
-- [Unity UI Toolkit](../cane-unity-uitoolkit/README.md)
-- [Unity Addressables](../cane-unity-addressables/README.md)
-- [Unity performance profile](../cane-csharp/docs/PERFORMANCE.md)
-- [C++ Core](../cane-cpp/README.md) / [Godot installation](../cane-godot/docs/INSTALLATION.md)
+| Language | Core | Engine guides |
+| --- | --- | --- |
+| TypeScript | [Core](../cane-ts/cane-core/README.md) | [PixiJS](../cane-pixi-v8/README.md), [Three.js](../cane-three/README.md), [Cocos Creator](../cane-cocos-3.8.8/README.md), [LayaAir](../cane-layaair-3.4.1/README.md) |
+| C# | [Core](../cane-csharp/cane-core/README.md) | [Unity](../cane-unity/README.md), [URP](../cane-unity-urp/README.md), [UI Toolkit](../cane-unity-uitoolkit/README.md), [Addressables](../cane-unity-addressables/README.md), [Unity performance](../cane-csharp/docs/PERFORMANCE.md) |
+| C++ | [Core](../cane-cpp/docs/CORE.md) | [Godot](../cane-godot/README.md), [Unreal Engine](../cane-unreal/README.md) |
+| Lua | [Core](../cane-lua/cane-core/README.md) | [TapTap Maker / UrhoX](../cane-urhox/README.md) |

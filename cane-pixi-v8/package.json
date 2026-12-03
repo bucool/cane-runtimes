@@ -1,8 +1,8 @@
 {
   "name": "@cane-runtime/pixi-v8",
-  "version": "0.1.0",
+  "version": "0.2.0-dev.1",
   "private": true,
-  "description": "High-performance PixiJS v8 runtime for Cane Runtime v1 players and render packets.",
+  "description": "PixiJS v8 rendering and resource adapter for the indexed Cane animation kernel.",
   "license": "UNLICENSED",
   "type": "module",
   "sideEffects": true,

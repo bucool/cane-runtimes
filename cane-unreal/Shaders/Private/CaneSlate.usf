@@ -1,0 +1,46 @@
+#include "/Engine/Public/Platform.ush"
+#include "CaneSampling.ush"
+
+float4x4 Projection;
+float2 Offset;
+void MainVS(float2 Position : ATTRIBUTE0, float2 UV : ATTRIBUTE1,
+    out float4 OutPosition : SV_POSITION, out float2 OutUV : TEXCOORD0)
+{
+    OutPosition = mul(float4(Position + Offset, 0, 1), Projection);
+    OutUV = UV;
+}
+
+Texture2D Page;
+SamplerState PageSampler;
+float4 Light;
+float4 Dark;
+float4 Host;
+float PMA;
+float4 Sampling;
+
+float3 Linear(float3 Value)
+{
+    return lerp(pow(max((Value + 0.055) / 1.055, 0), 2.4), Value / 12.92, step(Value, 0.04045));
+}
+float4 MainPS(float4 Position : SV_POSITION, float2 UV : TEXCOORD0) : SV_Target0
+{
+    float4 Pixel = CaneSample(Page, PageSampler, UV, Sampling);
+    float3 Straight = PMA > 0.5 ? (Pixel.a > 0 ? Pixel.rgb / Pixel.a : 0) : Pixel.rgb;
+    float3 Color = (Straight * Light.rgb + (1 - Straight) * Dark.rgb * Dark.a) * Host.rgb;
+    float Alpha = Pixel.a * Light.a * Host.a;
+    return float4(Color * Alpha, Alpha);
+}
+
+void TargetVS(uint Vertex : SV_VertexID, out float4 Position : SV_POSITION)
+{
+    Position = float4(Vertex == 2 ? 3 : -1, Vertex == 1 ? 3 : -1, 0, 1);
+}
+Texture2D TargetInput;
+float Encode;
+float4 TargetPS(float4 Position : SV_POSITION) : SV_Target0
+{
+    float4 Pixel = TargetInput.Load(int3(int2(Position.xy), 0));
+    Pixel.rgb = Encode > 0.5 ? lerp(1.055 * pow(max(Pixel.rgb, 0), 1.0 / 2.4) - 0.055,
+        Pixel.rgb * 12.92, step(Pixel.rgb, 0.0031308)) : Linear(Pixel.rgb);
+    return Pixel;
+}

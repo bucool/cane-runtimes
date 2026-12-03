@@ -4,7 +4,7 @@ import {
   NearestMipmapLinearFilter, NearestMipmapNearestFilter, NoColorSpace, RepeatWrapping, RGBAFormat,
   Texture, UnsignedByteType,
 } from "three";
-import type { TextureData } from "@cane-runtime/core-v2";
+import type { TextureData } from "@cane-runtime/core";
 
 export type BlendSpace = "srgb" | "linear";
 export type AtlasPage = HTMLImageElement | HTMLCanvasElement | ImageBitmap | DataTexture;

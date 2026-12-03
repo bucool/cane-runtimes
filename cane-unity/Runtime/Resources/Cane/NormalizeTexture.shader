@@ -15,7 +15,7 @@ Shader "Hidden/Cane/NormalizeTexture" {
                 int2 pixel = min(int2(input.uv * _MainTex_TexelSize.zw), int2(_MainTex_TexelSize.zw) - 1);
                 float4 color = _MainTex.Load(int3(pixel, 0));
                 if (_Storage.y != 0) color.rgb = CaneToSrgb(color.rgb);
-                // V2 associates RGB with alpha in the declared storage space.
+                // Cane associates RGB with alpha in the declared storage space.
                 if (_Storage.x == _Storage.w) {
                     if (_Storage.z != 0) color.rgb = color.a > 0 ? color.rgb / color.a : 0;
                     color.rgb = _Storage.w != 0 ? CaneToLinear(color.rgb) : CaneToSrgb(color.rgb);

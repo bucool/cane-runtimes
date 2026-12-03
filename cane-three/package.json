@@ -1,6 +1,6 @@
 {
   "name": "@cane-runtime/three",
-  "version": "0.1.0",
+  "version": "0.2.0-dev.1",
   "private": true,
   "description": "Three.js rendering for Cane skeletal animation.",
   "license": "UNLICENSED",
@@ -28,7 +28,7 @@
     "typecheck": "tsc -b --pretty false"
   },
   "dependencies": {
-    "@cane-runtime/core-v2": "workspace:*"
+    "@cane-runtime/core": "workspace:*"
   },
   "peerDependencies": {
     "three": "0.184.x"

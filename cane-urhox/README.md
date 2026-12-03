@@ -1,6 +1,6 @@
 # Cane for TapTap Maker
 
-This Lua adapter plays Cane v2 JSON and `.cane2` exports in UrhoX. It uses the [Lua Core](../cane-lua/cane-core/README.md). Windows local verification used Maker 0.0.40 and UrhoX Runtime `20261030-1103-fefb855`.
+This Lua adapter plays Cane JSON and `.cane2` exports in UrhoX. It uses the [Lua Core](../cane-lua/cane-core/README.md). Windows local verification used Maker 0.0.40 and UrhoX Runtime `20261030-1103-fefb855`.
 
 ## Install
 

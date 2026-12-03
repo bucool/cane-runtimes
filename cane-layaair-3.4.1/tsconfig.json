@@ -4,17 +4,8 @@
     "composite": true,
     "rootDir": "src",
     "outDir": "dist",
-    "tsBuildInfoFile": "dist/layaair-3.4.1.tsbuildinfo"
+    "tsBuildInfoFile": "dist/layaair.tsbuildinfo"
   },
-  "files": [
-    ".generated/LayaAir.d.ts"
-  ],
-  "include": [
-    "src/**/*.ts"
-  ],
-  "references": [
-    {
-      "path": "../cane-ts/cane-core"
-    }
-  ]
+  "references": [{ "path": "../cane-ts/cane-core" }],
+  "include": ["src/**/*.ts", ".generated/LayaAir.d.ts"]
 }

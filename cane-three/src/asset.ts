@@ -1,4 +1,4 @@
-import { BlendMode, load, type RuntimeAsset } from "@cane-runtime/core-v2";
+import { BlendMode, load, type RuntimeAsset } from "@cane-runtime/core";
 import {
   CustomBlending, DefaultLoadingManager, DoubleSide, DstColorFactor, FileLoader, ImageLoader,
   MeshBasicMaterial, OneFactor, OneMinusSrcAlphaFactor, OneMinusSrcColorFactor,

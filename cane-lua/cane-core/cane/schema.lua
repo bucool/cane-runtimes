@@ -1,4 +1,4 @@
--- Ordered fields of the CANE2IDX wire format (RUNTIME_V2_BINARY_LAYOUT.json).
+-- Ordered fields of the CANE2IDX wire format (BINARY_LAYOUT.json).
 return {
     Model = "name=s referenceScale=n bones=*Bone constraints=*Constraint slots=*Slot keys=*Key geometries=*Geometry attachments=*Attachment sequences=*Sequence skins=*Skin defaultBindings=*2:i animations=*Animation curves=u textures=*Texture",
     Bone = "id=s name=s parent=?u length=n setup=8:n skinRequired=b",

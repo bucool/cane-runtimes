@@ -1,178 +1,179 @@
 #include "CaneWidget.h"
-#include "CanePlayer.h"
-#include "CaneSurface.h"
-#include "CaneSkeletonAsset.h"
-#include "CaneSlateRenderer.h"
-#include "Engine/Engine.h"
+#include "CaneColor.h"
+#include "CaneSlateDraw.h"
+#include "Widgets/SLeafWidget.h"
+#include "Rendering/DrawElementTypes.h"
+#include "Rendering/SlateRenderer.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Materials/MaterialInstanceDynamic.h"
-#include "Rendering/DrawElements.h"
-#include "Widgets/SCompoundWidget.h"
-#include "Widgets/Images/SImage.h"
+#include "Engine/Texture2D.h"
+#include "RenderDeferredCleanup.h"
 
-class SCaneWidget final : public SCompoundWidget
+struct FCaneSlateDraws : FDeferredCleanupInterface
+{
+    TArray<TSharedPtr<ICustomSlateElement, ESPMode::ThreadSafe>> Items;
+};
+
+class SCaneWidget : public SLeafWidget
 {
 public:
-    SLATE_BEGIN_ARGS(SCaneWidget) {} SLATE_ARGUMENT(TWeakObjectPtr<UCaneWidget>, Owner) SLATE_END_ARGS()
-    void Construct(const FArguments& Args)
-    {
-        Owner = Args._Owner;
-        SetCanTick(true);
-        Brush.DrawAs = ESlateBrushDrawType::NoDrawType;
-        ChildSlot[SAssignNew(Image, SImage).Image(&Brush)];
-    }
-    void SetSurface(UCaneSurface* Surface)
-    {
-        Direct.Reset();
-        PaintElement.Reset();
-        Brush.DrawAs = Surface ? ESlateBrushDrawType::Image : ESlateBrushDrawType::NoDrawType;
-        Brush.SetResourceObject(Surface ? Surface->WidgetMaterial.Get() : nullptr);
-        Brush.ImageSize = Surface ? FVector2f(Surface->Size) : FVector2f(128, 128);
-        Image->Invalidate(EInvalidateWidgetReason::Paint | EInvalidateWidgetReason::Layout);
-        Invalidate(EInvalidateWidgetReason::Paint | EInvalidateWidgetReason::Layout);
-    }
-    void SetFrame(TSharedPtr<FCaneSlateFrame, ESPMode::ThreadSafe> Frame, const UCaneSkeletonAsset& Asset)
-    {
-        const FVector4f NextBounds(Asset.SurfaceOrigin.X, Asset.SurfaceOrigin.Y, Asset.SurfaceSize.X, Asset.SurfaceSize.Y);
-        const bool bChangedSize = !Direct || Bounds != NextBounds;
-        Direct = MoveTemp(Frame); Bounds = NextBounds;
-        Brush.DrawAs = ESlateBrushDrawType::NoDrawType; Brush.SetResourceObject(nullptr);
-        Invalidate(bChangedSize ? EInvalidateWidgetReason::Paint | EInvalidateWidgetReason::Layout : EInvalidateWidgetReason::Paint);
-    }
-    virtual FVector2D ComputeDesiredSize(float Scale) const override
-    { return Direct ? FVector2D(Bounds.Z, Bounds.W) : SCompoundWidget::ComputeDesiredSize(Scale); }
-    virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& Geometry, const FSlateRect& Culling,
-        FSlateWindowElementList& Elements, int32 Layer, const FWidgetStyle& Style, bool bEnabled) const override
-    {
-        if (!Owner.IsValid()) return Layer;
-        if (!Direct) return SCompoundWidget::OnPaint(Args, Geometry, Culling, Elements, Layer, Style, bEnabled);
-        const auto Size = Geometry.GetLocalSize();
-        if (Size.X <= 0 || Size.Y <= 0) return Layer;
-        FCaneSlatePaint Paint;
-        Paint.TopLeft = FVector2f(Geometry.LocalToAbsolute(FVector2D::ZeroVector));
-        Paint.TopRight = FVector2f(Geometry.LocalToAbsolute(FVector2D(Size.X,0)));
-        Paint.BottomLeft = FVector2f(Geometry.LocalToAbsolute(FVector2D(0,Size.Y)));
-        Paint.Bounds = Bounds; Paint.Tint = Style.GetColorAndOpacityTint();
-        Paint.DisplayGamma = GEngine ? GEngine->GetDisplayGamma() : 2.2f;
-        Paint.TargetColorSpace = static_cast<uint8>(Owner->TargetColorSpace);
-        Paint.BlendColorSpace = Owner->BlendColorSpace;
-        Paint.Clips.Add(FSlateClippingZone(Geometry));
-        if (const auto Clip = Elements.GetClippingState(); Clip.IsSet())
-        {
-            if (Clip->ScissorRect.IsSet()) Paint.Clips.Add(*Clip->ScissorRect);
-            else Paint.Clips.Append(Clip->StencilQuads);
-        }
-        PaintElement = MakeCaneSlateElement(Direct, MoveTemp(Paint));
-        FSlateDrawElement::MakeCustom(Elements, Layer, PaintElement);
-        return Layer;
-    }
-    void ReleaseOwner() { Owner.Reset(); SetSurface(nullptr); }
+    virtual ~SCaneWidget() override { if (Draws) BeginCleanup(Draws); }
+    SLATE_BEGIN_ARGS(SCaneWidget) {} SLATE_END_ARGS()
+    void Construct(const FArguments& Args, UCaneWidget* InOwner) { Owner = InOwner; SetCanTick(true); }
+    virtual FVector2D ComputeDesiredSize(float) const override { return Owner.IsValid() ? Owner->DesiredSize : FVector2D::ZeroVector; }
     virtual void Tick(const FGeometry& Geometry, double Time, float Delta) override
     {
-        SCompoundWidget::Tick(Geometry, Time, Delta);
-        if (Owner.IsValid()) Owner->TickPlayer(Delta);
+        if (Owner.IsValid()) Owner->TickAnimation(Delta);
+    }
+    virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& Geometry, const FSlateRect& Culling,
+        FSlateWindowElementList& Elements, int32 Layer, const FWidgetStyle& Style, bool ParentEnabled) const override
+    {
+        if (Draws) BeginCleanup(Draws);
+        Draws = new FCaneSlateDraws;
+        if (!Owner.IsValid()) return Layer;
+        const auto* Skeleton = Owner->GetPlayer()->GetSkeleton();
+        if (!Skeleton) return Layer;
+        const FCaneAffine Placement = Owner->GetContentTransform(Geometry.GetLocalSize());
+        const FLinearColor Host = Owner->ColorAndOpacity * Style.GetColorAndOpacityTint();
+        const bool Enabled = ShouldBeEnabled(ParentEnabled);
+        FLinearColor DefaultHost = Host;
+        if (!Enabled) DefaultHost.A *= .45f;
+        if (Owner->Materials.IsEmpty())
+        {
+            Draws->Items.Add(MakeCaneSlateDraw(*Owner.Get(), Geometry, Elements.GetClippingState(), DefaultHost));
+            FSlateDrawElement::MakeCustom(Elements, Layer, Draws->Items.Last());
+            return Layer;
+        }
+        const auto Effect = Enabled ? ESlateDrawEffect::None : ESlateDrawEffect::DisabledEffect;
+        FSlateBrush Brush;
+        Brush.DrawAs = ESlateBrushDrawType::Image;
+        for (const auto* Draw : Skeleton->frame.draws)
+        {
+            const int32 Mode = int32(Draw->blend);
+            auto* Material = Owner->DrawMaterial(Draw->slot, Draw->texture, Mode, *Draw, Host);
+            if (!Material)
+            {
+                Draws->Items.Add(MakeCaneSlateDraw(*Owner.Get(), Geometry, Elements.GetClippingState(), DefaultHost, Draw));
+                FSlateDrawElement::MakeCustom(Elements, Layer++, Draws->Items.Last());
+                continue;
+            }
+            // Custom Slate meshes use 16-bit indices on some platforms. Split at triangle boundaries.
+            for (size_t First = 0; First < Draw->index_count;)
+            {
+                const size_t Count = FMath::Min<size_t>(Draw->index_count - First, 65535);
+                Vertices.Reset(); Indices.Reset();
+                for (size_t I = 0; I < Count; ++I)
+                {
+                    const size_t Index = Draw->indices[First + I];
+                    const FVector2D Position = Placement.TransformPoint(FVector2D(Draw->vertices[Index * 2], Draw->vertices[Index * 2 + 1]));
+                    const FVector2f UV(Draw->uvs[Index * 2], Draw->uvs[Index * 2 + 1]);
+                    Vertices.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(Geometry.GetAccumulatedRenderTransform(),
+                        FVector2f(Position), FVector4f(UV.X, UV.Y, 1, 1), UV, FColor::White));
+                    Indices.Add(SlateIndex(I));
+                }
+                Brush.SetResourceObject(Material);
+                auto Handle = FSlateApplication::Get().GetRenderer()->GetResourceHandle(Brush);
+                FSlateDrawElement::MakeCustomVerts(Elements, Layer++, Handle, Vertices, Indices, nullptr, 0, 0, Effect);
+                First += Count;
+            }
+        }
+        return Layer;
     }
 private:
     TWeakObjectPtr<UCaneWidget> Owner;
-    FSlateBrush Brush;
-    TSharedPtr<SImage> Image;
-    TSharedPtr<FCaneSlateFrame, ESPMode::ThreadSafe> Direct;
-    mutable TSharedPtr<ICustomSlateElement, ESPMode::ThreadSafe> PaintElement;
-    FVector4f Bounds = FVector4f(0,0,128,128);
+    mutable TArray<FSlateVertex> Vertices;
+    mutable TArray<SlateIndex> Indices;
+    mutable FCaneSlateDraws* Draws = nullptr;
 };
+
+UCanePlayer* UCaneWidget::GetPlayer()
+{
+    if (!Player)
+    {
+        Player = NewObject<UCanePlayer>(this);
+        Player->FrameUpdated.AddDynamic(this, &UCaneWidget::FrameChanged);
+        Player->AssetChanged.AddDynamic(this, &UCaneWidget::AssetChanged);
+        Player->SetAsset(Asset);
+        SetupBounds = Player->GetBounds();
+        if (!Animation.IsEmpty()) Player->SetAnimation(0, Animation, Loop);
+    }
+    return Player;
+}
+void UCaneWidget::SetAsset(UCaneAsset* NewAsset)
+{
+    Asset = NewAsset; RenderMaterials.Reset();
+    if (Player)
+    {
+        Player->SetAsset(Asset);
+        SetupBounds = Player->GetBounds();
+        if (!Animation.IsEmpty()) Player->SetAnimation(0, Animation, Loop);
+    }
+    else GetPlayer();
+    FrameChanged();
+}
 TSharedRef<SWidget> UCaneWidget::RebuildWidget()
 {
-    SAssignNew(View, SCaneWidget).Owner(this);
-    if (DirectFrame && Player && Player->Asset) View->SetFrame(DirectFrame, *Player->Asset);
-    else if (Surface) View->SetSurface(Surface);
-    return View.ToSharedRef();
+    GetPlayer();
+    Slate = SNew(SCaneWidget, this);
+    return Slate.ToSharedRef();
+}
+void UCaneWidget::ReleaseSlateResources(bool ReleaseChildren)
+{
+    Super::ReleaseSlateResources(ReleaseChildren);
+    Slate.Reset(); RenderMaterials.Reset();
 }
 void UCaneWidget::SynchronizeProperties()
 {
     Super::SynchronizeProperties();
-    if (Asset) { Reinitialize(); return; }
-    ClearPresentation();
-}
-void UCaneWidget::ClearPresentation()
-{
-    if (Player) Player->OnFrame.RemoveDynamic(this, &UCaneWidget::UpdateFrame);
-    Player = nullptr; Surface = nullptr; DirectFrame.Reset(); LastError.Reset();
-    if (View) View->SetSurface(nullptr);
-}
-void UCaneWidget::ReleaseSlateResources(bool Children)
-{
-    if (Player) Player->OnFrame.RemoveDynamic(this, &UCaneWidget::UpdateFrame);
-    if (View) View->ReleaseOwner();
-    View.Reset(); Player = nullptr; Surface = nullptr; DirectFrame.Reset(); Super::ReleaseSlateResources(Children);
-}
-bool UCaneWidget::SetSkeleton(UCaneSkeletonAsset* InAsset)
-{
-    if (!InAsset) { Asset = nullptr; ClearPresentation(); return true; }
-    const auto Before = Asset; Asset = InAsset;
-    if (Reinitialize()) return true;
-    Asset = Before; return false;
-}
-bool UCaneWidget::Reinitialize()
-{
-    if (!Asset) { ClearPresentation(); return true; }
-    auto* P = NewObject<UCanePlayer>(this);
-    UCaneSurface* S = nullptr;
-    TSharedPtr<FCaneSlateFrame, ESPMode::ThreadSafe> NextFrame;
-    if (!P->Initialize(Asset)) { LastError = P->LastError; return false; }
-    if (!InitialAnimation.IsEmpty() && !P->Play(InitialAnimation, 0, bLoop, 0)) { LastError = P->LastError; return false; }
-    if (Rendering == ECaneWidgetRendering::DirectSlate)
+    if (!Player || Player->GetAsset() != Asset) SetAsset(Asset);
+    else if (IsDesignTime())
     {
-        NextFrame = PrepareCaneSlateFrame(*Asset, *P->GetNativeFrame(), LastError);
-        if (!NextFrame) return false;
+        Player->SetAnimation(0, Animation, Loop);
+        Player->Advance(0);
     }
-    else
-    {
-        S = NewObject<UCaneSurface>(this);
-        S->BlendColorSpace = BlendColorSpace;
-        if (!S->Initialize(Asset, LastError) || !S->Draw(*P->GetNativeFrame(), LastError)) return false;
-    }
-    if (Player) Player->OnFrame.RemoveDynamic(this, &UCaneWidget::UpdateFrame);
-    Player = P; Surface = S; DirectFrame = NextFrame; Player->OnFrame.AddDynamic(this, &UCaneWidget::UpdateFrame);
-    if (View)
-    {
-        if (DirectFrame) View->SetFrame(DirectFrame, *Asset);
-        else View->SetSurface(Surface);
-    }
-    LastError.Reset(); return true;
+    FrameChanged();
 }
-void UCaneWidget::SetBlendColorSpace(ECaneBlendColorSpace InColorSpace)
+void UCaneWidget::TickAnimation(float Delta)
 {
-    if (BlendColorSpace == InColorSpace) return;
-    BlendColorSpace = InColorSpace;
-    UpdateFrame(); // Invalidate paint without restarting or advancing animation.
+    if (Playing && (!IsDesignTime() || Preview)) GetPlayer()->Advance(Delta);
 }
-void UCaneWidget::UpdateFrame()
+void UCaneWidget::FrameChanged()
 {
-    if (!Player || !Player->GetNativeFrame()) return;
-    if (Rendering == ECaneWidgetRendering::DirectSlate)
-    {
-        auto Next = PrepareCaneSlateFrame(*Player->Asset, *Player->GetNativeFrame(), LastError);
-        if (!Next) { bPaused = true; return; }
-        DirectFrame = Next;
-        if (View) View->SetFrame(DirectFrame, *Player->Asset);
-    }
-    else if (Surface)
-    {
-        Surface->BlendColorSpace = BlendColorSpace;
-        if (!Surface->Draw(*Player->GetNativeFrame(), LastError)) bPaused = true;
-    }
+    if (Slate) Slate->Invalidate(EInvalidateWidgetReason::Paint);
 }
-void UCaneWidget::TickPlayer(float Delta)
+void UCaneWidget::AssetChanged()
 {
-    if (Surface && !Surface->CheckRenderStatus(LastError)) { bPaused = true; return; }
-    if (DirectFrame && DirectFrame->ResourceStatus.load() < 0)
-    {
-        LastError = DirectFrame->ResourceStatus.load() == -2 ?
-            TEXT("Direct Cane UMG needs a single-sampled SDR Slate UI plane or linear float target; native HDR display planes are not supported.") :
-            TEXT("Cane GPU texture is unavailable or has the wrong size. Reinitialize after texture compilation.");
-        bPaused = true; return;
-    }
-    if (IsDesignTime() || !Player || bPaused) return;
-    if (!FMath::IsFinite(PlaybackRate) || PlaybackRate < 0) { LastError = TEXT("Playback rate must be finite and nonnegative."); bPaused = true; return; }
-    if (PlaybackRate == 0) return;
-    if (!Player->Advance(Delta * PlaybackRate)) { LastError = Player->LastError; bPaused = true; }
+    Asset = Player->GetAsset();
+    RenderMaterials.Reset();
+    SetupBounds = Player->GetBounds();
+}
+FCaneAffine UCaneWidget::GetContentTransform(FVector2D Size) const
+{
+    FCaneAffine Out;
+    const FVector2D Extent = SetupBounds.bIsValid ? SetupBounds.GetSize() : FVector2D(1, 1);
+    const double Scale = FMath::Min(Size.X / FMath::Max(Extent.X, 1.0), Size.Y / FMath::Max(Extent.Y, 1.0));
+    const FVector2D Center = SetupBounds.bIsValid ? SetupBounds.GetCenter() : FVector2D::ZeroVector;
+    Out.X = FVector2D(Scale, 0); Out.Y = FVector2D(0, -Scale);
+    Out.Origin = FVector2D(Size.X * .5 - Center.X * Scale, Size.Y * .5 + Center.Y * Scale);
+    return Out;
+}
+UMaterialInstanceDynamic* UCaneWidget::DrawMaterial(int32 SlotIndex, int32 Page, int32 Mode, const cane::Draw& Draw, FLinearColor Host)
+{
+    if (!Asset || !Asset->Textures.IsValidIndex(Page) || !Materials.IsValidIndex(Mode) || !Materials[Mode]) return nullptr;
+    const int32 Index = SlotIndex * 4 + Mode;
+    if (RenderMaterials.Num() <= Index) RenderMaterials.SetNum(Index + 1);
+    auto& Material = RenderMaterials[Index];
+    if (!Material || Material->Parent != Materials[Mode]) Material = UMaterialInstanceDynamic::Create(Materials[Mode], this);
+    Material->SetTextureParameterValue(TEXT("Page"), Asset->Textures[Page]);
+    const auto Light = FromCoreColor(Draw.light), Dark = FromCoreColor(Draw.dark);
+    Material->SetVectorParameterValue(TEXT("LightRG"), FLinearColor(Light.R, Light.G, 0, 0));
+    Material->SetVectorParameterValue(TEXT("LightBA"), FLinearColor(Light.B, Light.A, 0, 0));
+    Material->SetVectorParameterValue(TEXT("DarkRG"), FLinearColor(Dark.R, Dark.G, 0, 0));
+    Material->SetVectorParameterValue(TEXT("DarkBA"), FLinearColor(Dark.B, Dark.A, 0, 0));
+    Material->SetVectorParameterValue(TEXT("HostRGB"), Host);
+    Material->SetScalarParameterValue(TEXT("HostAlpha"), Host.A);
+    const auto Settings = Asset->GetTextureSettings(Page);
+    Material->SetScalarParameterValue(TEXT("PMA"), Settings.Premultiplied ? 1 : 0);
+    Material->SetVectorParameterValue(TEXT("Sampling"), Asset->GetNativeSampling(Page));
+    return Material;
 }

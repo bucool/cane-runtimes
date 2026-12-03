@@ -2,6 +2,6 @@
   "name": "com.cane.core",
   "version": "0.2.0-dev.1",
   "displayName": "Cane Core",
-  "description": "Independent native C# runtime for Cane v2 skeletal animation.",
+  "description": "Independent native C# runtime for Cane skeletal animation.",
   "unity": "6000.3"
 }

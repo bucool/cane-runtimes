@@ -47,11 +47,17 @@ export default {
       },
     },
     terser({
+      ecma: 2022,
       compress: {
-        passes: 2,
+        ecma: 2022,
+        passes: 3,
+        // No function in the bundle is used as a constructor or reads its own `prototype`.
+        unsafe_arrows: true,
+        unsafe_methods: true,
       },
       format: {
         comments: /^!/,
+        ecma: 2022,
       },
       mangle: true,
     }),

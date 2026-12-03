@@ -1,0 +1,41 @@
+#pragma once
+
+int CaneAddress(int X, int Size, int Mode)
+{
+    if (Mode == 0) return clamp(X, 0, Size - 1);
+    int Period = Mode == 2 ? Size * 2 : Size;
+    X = (X % Period + Period) % Period;
+    return Mode == 2 && X >= Size ? Period - 1 - X : X;
+}
+float4 CaneTexel(Texture2D Page, int2 Pixel, int2 Size, int Level, int2 Wrap)
+{
+    return Page.Load(int3(CaneAddress(Pixel.x, Size.x, Wrap.x), CaneAddress(Pixel.y, Size.y, Wrap.y), Level));
+}
+float4 CaneLevel(Texture2D Page, float2 UV, int Level, bool Smooth, int2 Wrap)
+{
+    uint Width, Height, Levels;
+    Page.GetDimensions(Level, Width, Height, Levels);
+    int2 Size = int2(Width, Height);
+    if (!Smooth) return CaneTexel(Page, int2(floor(UV * Size)), Size, Level, Wrap);
+    float2 P = UV * Size - 0.5;
+    int2 I = int2(floor(P));
+    float2 F = frac(P);
+    return lerp(lerp(CaneTexel(Page, I, Size, Level, Wrap), CaneTexel(Page, I + int2(1, 0), Size, Level, Wrap), F.x),
+        lerp(CaneTexel(Page, I + int2(0, 1), Size, Level, Wrap), CaneTexel(Page, I + 1, Size, Level, Wrap), F.x), F.y);
+}
+// Settings: minification, magnification, mip filter (-1 disables mips), packed U/V wrap.
+float4 CaneSample(Texture2D Page, SamplerState NativeSampler, float2 UV, float4 Settings)
+{
+    // The usual equal-filter, no-mipmap page uses one hardware sample.
+    if (Settings.x == Settings.y && Settings.z < 0 && Settings.w < 9) return Page.SampleLevel(NativeSampler, UV, 0);
+    uint Width, Height, Levels;
+    Page.GetDimensions(0, Width, Height, Levels);
+    float2 DX = ddx(UV * float2(Width, Height)), DY = ddy(UV * float2(Width, Height));
+    float LOD = 0.5 * log2(max(max(dot(DX, DX), dot(DY, DY)), 1e-16));
+    bool Smooth = (LOD > 0 ? Settings.x : Settings.y) > 0.5;
+    LOD = Settings.z < 0 ? 0 : clamp(LOD, 0, Levels - 1);
+    int2 Wrap = int2((int)Settings.w % 3, ((int)Settings.w / 3) % 3);
+    if (Settings.z < 0.5) return CaneLevel(Page, UV, (int)floor(LOD + 0.5), Smooth, Wrap);
+    int First = (int)floor(LOD);
+    return lerp(CaneLevel(Page, UV, First, Smooth, Wrap), CaneLevel(Page, UV, min(First + 1, (int)Levels - 1), Smooth, Wrap), frac(LOD));
+}

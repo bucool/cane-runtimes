@@ -1,61 +1,104 @@
 #pragma once
+
 #include "CoreMinimal.h"
 #include "CaneTypes.generated.h"
 
-// Presentation choice, independent of texture encoding and Runtime packet data.
 UENUM(BlueprintType)
-enum class ECaneBlendColorSpace : uint8 { Gamma, Linear };
+enum class ECanePhysicsMode : uint8 { Automatic, None, Reset, Update, Pose };
 
 UENUM(BlueprintType)
-enum class ECaneEventKind : uint8 { Started, Interrupted, Ended, Removed, Completed, Custom };
+enum class ECaneEventType : uint8 { Start, Interrupt, End, Dispose, Complete, Event };
+
+UENUM(BlueprintType)
+enum class ECaneFilter : uint8 { Nearest, Linear };
+UENUM(BlueprintType)
+enum class ECaneMipFilter : uint8 { None, Nearest, Linear };
+UENUM(BlueprintType)
+enum class ECaneWrap : uint8 { Clamp, Repeat, Mirror };
+
+USTRUCT(BlueprintType)
+struct CANERUNTIME_API FCaneTextureSettings
+{
+    GENERATED_BODY()
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cane") bool Premultiplied = false;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cane") ECaneFilter MinFilter = ECaneFilter::Linear;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cane") ECaneFilter MagFilter = ECaneFilter::Linear;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cane") ECaneMipFilter MipFilter = ECaneMipFilter::None;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cane") ECaneWrap WrapU = ECaneWrap::Clamp;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cane") ECaneWrap WrapV = ECaneWrap::Clamp;
+    FLinearColor Sampling() const { return FLinearColor(int(MinFilter), int(MagFilter), int(MipFilter) - 1, int(WrapU) + 3 * int(WrapV)); }
+};
+
+USTRUCT(BlueprintType)
+struct CANERUNTIME_API FCaneAffine
+{
+    GENERATED_BODY()
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cane") FVector2D X = FVector2D(1, 0);
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cane") FVector2D Y = FVector2D(0, 1);
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cane") FVector2D Origin = FVector2D::ZeroVector;
+    FVector2D TransformPoint(FVector2D Point) const { return Origin + X * Point.X + Y * Point.Y; }
+};
 
 USTRUCT(BlueprintType)
 struct CANERUNTIME_API FCaneEvent
 {
     GENERATED_BODY()
-    UPROPERTY(BlueprintReadOnly, Category="Cane") ECaneEventKind Kind = ECaneEventKind::Custom;
+    UPROPERTY(BlueprintReadOnly, Category="Cane") ECaneEventType Type = ECaneEventType::Event;
     UPROPERTY(BlueprintReadOnly, Category="Cane") int32 Track = 0;
-    UPROPERTY(BlueprintReadOnly, Category="Cane") FString AnimationId;
-    UPROPERTY(BlueprintReadOnly, Category="Cane") FString EventId;
+    UPROPERTY(BlueprintReadOnly, Category="Cane") TObjectPtr<class UCaneTrackEntry> Entry;
     UPROPERTY(BlueprintReadOnly, Category="Cane") FString Name;
-    UPROPERTY(BlueprintReadOnly, Category="Cane") bool HasTimelineTime = false;
-    UPROPERTY(BlueprintReadOnly, Category="Cane") float TimelineTime = 0;
-    UPROPERTY(BlueprintReadOnly, Category="Cane") bool HasInteger = false;
-    UPROPERTY(BlueprintReadOnly, Category="Cane") int64 Integer = 0;
-    UPROPERTY(BlueprintReadOnly, Category="Cane") bool HasNumber = false;
-    UPROPERTY(BlueprintReadOnly, Category="Cane") float Number = 0;
-    UPROPERTY(BlueprintReadOnly, Category="Cane") bool HasText = false;
+    UPROPERTY(BlueprintReadOnly, Category="Cane") double Time = 0;
+    UPROPERTY(BlueprintReadOnly, Category="Cane") int32 Integer = 0;
+    UPROPERTY(BlueprintReadOnly, Category="Cane") double Number = 0;
     UPROPERTY(BlueprintReadOnly, Category="Cane") FString Text;
-    UPROPERTY(BlueprintReadOnly, Category="Cane") FString AudioId;
-    UPROPERTY(BlueprintReadOnly, Category="Cane") float Volume = 1;
-    UPROPERTY(BlueprintReadOnly, Category="Cane") float Balance = 0;
-};
-
-// A full affine is kept because an FTransform cannot represent skeletal shear.
-USTRUCT(BlueprintType)
-struct CANERUNTIME_API FCaneBonePose
-{
-    GENERATED_BODY()
-    UPROPERTY(BlueprintReadOnly, Category="Cane") FString BoneId;
-    UPROPERTY(BlueprintReadOnly, Category="Cane") bool Active = false;
-    UPROPERTY(BlueprintReadOnly, Category="Cane") FVector2D Origin = FVector2D::ZeroVector;
-    UPROPERTY(BlueprintReadOnly, Category="Cane") FVector2D AxisX = FVector2D(1, 0);
-    UPROPERTY(BlueprintReadOnly, Category="Cane") FVector2D AxisY = FVector2D(0, 1);
+    UPROPERTY(BlueprintReadOnly, Category="Cane") FString Audio;
+    UPROPERTY(BlueprintReadOnly, Category="Cane") double Volume = 1;
+    UPROPERTY(BlueprintReadOnly, Category="Cane") double Balance = 0;
 };
 
 USTRUCT(BlueprintType)
-struct CANERUNTIME_API FCaneTrack
+struct CANERUNTIME_API FCaneSkin
 {
     GENERATED_BODY()
-    UPROPERTY(BlueprintReadOnly, Category="Cane") FString AnimationId;
-    UPROPERTY(BlueprintReadOnly, Category="Cane") float ElapsedSeconds = 0;
-    UPROPERTY(BlueprintReadOnly, Category="Cane") float AnimationSeconds = 0;
-    UPROPERTY(BlueprintReadOnly, Category="Cane") float Weight = 1;
-    UPROPERTY(BlueprintReadOnly, Category="Cane") float Rate = 1;
-    UPROPERTY(BlueprintReadOnly, Category="Cane") bool Looping = false;
-    UPROPERTY(BlueprintReadOnly, Category="Cane") int32 QueuedEntries = 0;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cane") FString Name;
+    // Attachment-key index to attachment index; -1 hides the key.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cane") TMap<int32, int32> Bindings;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cane") TArray<int32> Bones;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cane") TArray<int32> Constraints;
+};
+
+USTRUCT(BlueprintType)
+struct CANERUNTIME_API FCaneCurveKey
+{
+    GENERATED_BODY()
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cane") double Time = 0;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cane") double Value = 0;
+    // 0 linear, 1 stepped, 2 normalized Bezier, 3 value Bezier.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cane", meta=(ClampMin="0", ClampMax="3")) int32 Curve = 0;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cane") FVector4 Controls = FVector4(0, 0, 1, 1);
+};
+
+USTRUCT(BlueprintType)
+struct CANERUNTIME_API FCaneTrackSettings
+{
+    GENERATED_BODY()
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cane") double Speed = 1;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cane") double Alpha = 1;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cane") double Start = 0;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cane") double End = 0;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cane") double MixTime = 0;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cane") double MixDuration = 0;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cane") double Delay = 0;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cane") double TrackEnd = TNumericLimits<double>::Max();
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cane") double EventThreshold = 0;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cane") double AttachmentThreshold = 0;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cane") double AlphaAttachmentThreshold = 0;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cane") double DrawOrderThreshold = 0;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cane") bool Loop = false;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cane") bool Reverse = false;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cane") bool Additive = false;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cane") bool ShortestRotation = false;
 };
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FCaneAnimationEvent, const FCaneEvent&, Event);
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FCaneErrorEvent, const FString&, Message);
-DECLARE_DYNAMIC_MULTICAST_DELEGATE(FCaneFrameEvent);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FCanePlayerSignal);
