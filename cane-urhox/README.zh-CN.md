@@ -1,11 +1,11 @@
 # 在 TapTap Maker 中播放 Cane 动画
 
-将 [Lua Core](../cane-lua/cane-core/) 的 `cane.lua` 和 `cane/` 放进游戏的 `scripts/`，再把本包的 `scripts/` 和 `assets/` 合并到项目同名目录。将编辑器导出的 `.cane2` 或 JSON 连同原图集放入 `assets/`，保留导出时的相对路径。
+将 [Lua Core](../cane-lua/cane-core/) 的 `cane.lua` 和 `cane/` 放进游戏的 `scripts/`，再把本包的 `scripts/` 和 `assets/` 合并到项目同名目录。将编辑器导出的 `.cane` 动画文件（JSON） 连同原图集放入 `assets/`，保留导出时的相对路径。
 
 ```lua
 local Maker = require("cane_urhox")
 local actor
-Maker.loadAsync("Actors/hero.cane2", function(asset, err)
+Maker.loadAsync("Actors/hero.cane", function(asset, err)
     if not asset then print(err); return end
     actor = Maker.new(scene, asset)
     actor:play("walk", true)

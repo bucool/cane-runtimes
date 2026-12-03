@@ -1,3 +1,4 @@
+using System;
 using System.IO;
 using UnityEngine;
 using UnityEditor;
@@ -5,12 +6,19 @@ using UnityEditor.AssetImporters;
 
 namespace Cane.Unity.Editor
 {
-    [ScriptedImporter(1, "cane2")]
+    [ScriptedImporter(1, "cane")]
     public sealed class CaneImporter : ScriptedImporter
     {
         public Shader SceneShader;
         public override void OnImportAsset(AssetImportContext context)
         {
+            if (string.Equals(Path.GetFileName(context.assetPath), "project.cane", StringComparison.OrdinalIgnoreCase))
+            {
+                var manifest = new TextAsset(File.ReadAllText(context.assetPath));
+                context.AddObjectToAsset("project", manifest);
+                context.SetMainObject(manifest);
+                return;
+            }
             var asset = Read(context.assetPath);
             asset.SceneShader = SceneShader;
             context.AddObjectToAsset("skeleton", asset); context.SetMainObject(asset);

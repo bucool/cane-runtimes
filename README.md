@@ -2,7 +2,7 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
-Play skeletal animations exported by the Cane editor as JSON or `.cane2` with their atlas pages. Each language Core evaluates the animation. Each engine adapter displays the result using the engine's own rendering and resource APIs.
+Play skeletal animations exported by the Cane editor as UTF-8 JSON in `.cane` files with their atlas pages. The editor opens `project.cane`. Games load the exported skeleton file, for example `Hero.cane`. Each language Core evaluates the animation. Each engine adapter displays the result using the engine's own rendering and resource APIs.
 
 | Language Core | Engine adapters |
 | --- | --- |

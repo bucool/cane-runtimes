@@ -1,6 +1,6 @@
 # Engine support
 
-All adapters use Cane JSON or `.cane2` and the exported atlas pages. Asset paths remain relative to the export. Engine APIs, coordinate systems and rendering capabilities are documented per adapter.
+All adapters use `.cane` JSON and the exported atlas pages. Asset paths remain relative to the export. Engine APIs, coordinate systems and rendering capabilities are documented per adapter.
 
 | Engine | Integration |
 | --- | --- |

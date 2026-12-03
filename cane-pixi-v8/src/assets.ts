@@ -14,7 +14,7 @@ export async function loadAsset(url: string): Promise<{asset: RuntimeAsset; text
     if (!response.ok) throw new Error(`${response.status} loading ${url}`);
     const base = new URL(response.url || url, globalThis.location?.href);
     let input: string | Uint8Array, announced = false;
-    if (response.body && (base.pathname.endsWith(".json") || response.headers.get("content-type")?.includes("json"))) {
+    if (response.body && (/\.json$/i.test(base.pathname) || response.headers.get("content-type")?.includes("json"))) {
       const reader = response.body.getReader(), decoder = new TextDecoder();
       const prefix = '{"version":2,"model":{"textures":';
       let text = "";
@@ -34,8 +34,7 @@ export async function loadAsset(url: string): Promise<{asset: RuntimeAsset; text
       } finally { reader.releaseLock(); }
       input = text;
     } else {
-      const bytes = new Uint8Array(await response.arrayBuffer());
-      input = bytes[0] === 67 ? bytes : new TextDecoder().decode(bytes);
+      input = new Uint8Array(await response.arrayBuffer());
     }
     const result = decode(input);
     if (!announced) resources({textures: result.model.textures, base});

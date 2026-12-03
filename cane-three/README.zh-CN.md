@@ -2,7 +2,7 @@
 
 [English](README.md)
 
-在 Three.js r184 的 `WebGLRenderer` 中播放 Cane 编辑器导出的 JSON 或 `.cane2`。角色位于局部 XY 平面，Y 轴向上，可以使用正交或透视相机。
+在 Three.js r184 的 `WebGLRenderer` 中播放 Cane 编辑器导出的 `.cane` 动画文件（JSON）。角色位于局部 XY 平面，Y 轴向上，可以使用正交或透视相机。
 
 ## 安装
 
@@ -27,7 +27,7 @@ npm install three@0.184.0 /path/to/cane-runtime-core-0.2.0-dev.1.tgz /path/to/ca
 import { Timer } from "three";
 import { CaneSkeleton, loadAsset } from "@cane-runtime/three";
 
-const asset = await loadAsset("/characters/hero.cane2");
+const asset = await loadAsset("/characters/hero.cane");
 const hero = new CaneSkeleton(asset);
 scene.add(hero);
 hero.state.set(0, asset.runtime.data.animations.get("walk")!, true);

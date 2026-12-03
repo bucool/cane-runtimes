@@ -1,6 +1,6 @@
 # Cane for TapTap Maker
 
-This Lua adapter plays Cane JSON and `.cane2` exports in UrhoX. It uses the [Lua Core](../cane-lua/cane-core/README.md). Windows local verification used Maker 0.0.40 and UrhoX Runtime `20261030-1103-fefb855`.
+This Lua adapter plays `.cane` JSON exports in UrhoX. It uses the [Lua Core](../cane-lua/cane-core/README.md). Windows local verification used Maker 0.0.40 and UrhoX Runtime `20261030-1103-fefb855`.
 
 ## Install
 
@@ -23,7 +23,7 @@ function Start()
     camera.orthographic = true
     camera.orthoSize = 450
     renderer:SetViewport(0, Maker.viewport(scene, camera))
-    Maker.loadAsync("Actors/hero.cane2", function(loaded, err)
+    Maker.loadAsync("Actors/hero.cane", function(loaded, err)
         if not loaded then print(err); return end
         asset = loaded
         actor = Maker.new(scene, asset)

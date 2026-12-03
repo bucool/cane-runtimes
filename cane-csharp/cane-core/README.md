@@ -11,7 +11,7 @@ Reference `Cane.Core.csproj` from a .NET application, or add this directory's
 ```csharp
 using Cane;
 
-RuntimeAsset asset = RuntimeAsset.Load(documentBytes); // Existing JSON or .cane2.
+RuntimeAsset asset = RuntimeAsset.Load(documentBytes); // Existing JSON in .cane files.
 var skeleton = new Skeleton(asset.Data);
 var state = new AnimationState();
 state.Set(0, asset.Animations[0], loop: true);

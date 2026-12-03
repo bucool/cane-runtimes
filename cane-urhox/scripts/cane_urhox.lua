@@ -9,7 +9,9 @@ local pack,concat = string.pack,table.concat
 local function readFile(path)
     local f = assert(cache:GetFile(path),"Missing Cane resource: "..path)
     local n = math.tointeger(f:GetSize())
-    if path:lower():sub(-5) == ".json" then
+    local binary = n > 0 and f:ReadUByte() == 67
+    f:Seek(0)
+    if not binary then
         local text = f:ReadString(); f:Close(); return text
     end
     -- ResourceCache also opens packaged files. Read complete words across the Lua boundary.

@@ -8,7 +8,7 @@ This family supplies the engine-independent Core, Godot GDExtension and Unreal p
 - [cane-unreal](../cane-unreal/README.md): Unreal Engine resources, Blueprint controls, scene/UMG rendering and mounts over the same Core.
 
 Core has no Godot, Unreal, editor or Rust dependencies. Engine adapters compile the
-same Core source for their target platform. Existing JSON / `.cane2` and texture
+same Core source for their target platform. `.cane` JSON and texture
 files are the input.
 
 Build Core with CMake, choosing an output directory outside the source tree:

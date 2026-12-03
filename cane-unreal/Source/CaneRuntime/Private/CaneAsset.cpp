@@ -5,9 +5,7 @@ bool UCaneAsset::SetSource(const TArray<uint8>& Bytes, FString& Error)
 {
     try
     {
-        const bool Binary = Bytes.Num() >= 8 && FMemory::Memcmp(Bytes.GetData(), "CANE2IDX", 8) == 0;
-        auto Loaded = std::make_shared<cane::RuntimeAsset>(Binary ? cane::load(Bytes.GetData(), Bytes.Num())
-            : cane::load(std::string_view(reinterpret_cast<const char*>(Bytes.GetData()), Bytes.Num())));
+        auto Loaded = std::make_shared<cane::RuntimeAsset>(cane::load(Bytes.GetData(), Bytes.Num()));
         Source = Bytes;
         Data = std::move(Loaded);
         Error.Reset();

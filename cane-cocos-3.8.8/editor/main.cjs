@@ -12,8 +12,8 @@ async function folder(url) {
 
 async function importFile(file, destination) {
   const { load } = await import(pathToFileURL(resolve(__dirname, "core.mjs")).href);
-  const bytes = await readFile(file), binary = extname(file).toLowerCase() !== ".json";
-  const runtime = load(binary ? new Uint8Array(bytes) : bytes.toString("utf8"));
+  const bytes = await readFile(file), binary = bytes[0] === 0x43;
+  const runtime = load(bytes);
   const name = basename(file, extname(file));
   destination ??= `db://assets/Cane/${name}`;
   if (!destination.startsWith("db://assets/")) throw new Error("Import destination must be inside project assets");
@@ -73,7 +73,7 @@ exports.methods = {
   async importDialog() {
     const result = await Editor.Dialog.select({
       title: "Import Cane animation", properties: ["openFile"],
-      filters: [{ name: "Cane", extensions: ["json", "cane2"] }],
+      filters: [{ name: "Cane", extensions: ["cane", "json"] }],
     });
     if (result.canceled || !result.filePaths.length) return;
     const asset = await importFile(result.filePaths[0]);

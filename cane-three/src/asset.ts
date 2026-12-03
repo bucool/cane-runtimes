@@ -78,7 +78,7 @@ export class CaneAsset {
 /** Both native export formats share the same loader, texture records and Core. */
 export async function loadAsset(url: string, options?: AssetOptions, manager: LoadingManager = DefaultLoadingManager): Promise<CaneAsset> {
   const bytes = new Uint8Array(await new FileLoader(manager).setResponseType("arraybuffer").loadAsync(url) as ArrayBuffer);
-  const runtime = load(bytes[0] === 67 ? bytes : new TextDecoder().decode(bytes));
+  const runtime = load(bytes);
   const images = new ImageLoader(manager);
   const base = new URL(url, document.baseURI);
   const pages = await Promise.all(runtime.textures.map(info => images.loadAsync(new URL(info.path, base).href)));

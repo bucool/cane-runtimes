@@ -47,6 +47,8 @@ Document read_document(std::string_view text) {
 }
 
 Document read_document(const std::uint8_t* bytes, std::size_t size) {
+  if (size && bytes[0] != 'C')
+    return read_document(std::string_view(reinterpret_cast<const char*>(bytes), size));
   BinaryReader header(bytes, size);
   header.check(size >= 20 && std::memcmp(bytes, "CANE2IDX", 8) == 0);
   header.at = 8;

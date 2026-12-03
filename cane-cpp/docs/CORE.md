@@ -7,7 +7,7 @@ Godot and Unreal use the same Core sources.
 ## Load and evaluate
 
 The host reads files and loads textures. `cane::load(std::string_view)` reads
-Cane JSON; `cane::load(bytes, size)` reads `.cane2`. Input storage can be
+UTF-8 JSON from `.cane` files; `cane::load(bytes, size)` also accepts UTF-8 bytes or packed binary buffers. Input storage can be
 released after loading. Both return a `RuntimeAsset`, whose compiled `data` is
 shared by independent instances. Texture metadata and resource-name tables remain
 on the asset for the adapter.

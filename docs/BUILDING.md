@@ -125,4 +125,4 @@ same target and C runtime as Unreal (`MultiThreadedDLL` for the validated Win64
 build). Enable `Cane` and add `CaneRuntime` to the game module's dependencies.
 Projects using Unreal UMG APIs directly also need their usual `UMG` dependency.
 `CaneEditor` handles import and default material creation and is excluded from
-packaged games. Existing `.cane2` and JSON exports require no format conversion.
+packaged games. The plugin reads the exported `.cane` JSON document directly.

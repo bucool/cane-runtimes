@@ -72,7 +72,7 @@ arrays are borrowed until the next evaluation; copy them explicitly to retain a 
 
 Tracks, transitions, events, IK, Transform, Slider, Path, Physics, attachments, clipping,
 animated deformation, composite skins, sequences and draw order are covered by the new
-capability tests. The loader accepts JSON or `.cane2`; the native editor compiler
+capability tests. The loader accepts `.cane` JSON; the native editor compiler
 emits the same indexed representation. Independent Rust/TypeScript comparisons include
 combined constraints and real exported animations. See each adapter guide for its
 renderer and tooling support boundary. Numerical differences from Spine, including

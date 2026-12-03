@@ -24,7 +24,8 @@ function index(i: number, count: number): number {
 export function decode(input: RuntimeDocument | string | ArrayBuffer | Uint8Array): RuntimeDocument {
   if (typeof input === "string") return JSON.parse(input) as RuntimeDocument;
   if (!(input instanceof ArrayBuffer || input instanceof Uint8Array)) return input;
-  return readBinary(input);
+  const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
+  return bytes[0] === 0x43 ? readBinary(bytes) : JSON.parse(new TextDecoder().decode(bytes)) as RuntimeDocument;
 }
 
 export interface RuntimeAsset {

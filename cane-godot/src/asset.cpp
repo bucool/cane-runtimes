@@ -6,19 +6,16 @@
 #include <godot_cpp/classes/resource_loader.hpp>
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/variant/utility_functions.hpp>
-#include <cstring>
 
 namespace cane_godot {
 
 static cane::RuntimeAsset decode(const PackedByteArray& bytes) {
-  if (bytes.size() >= 8 && std::memcmp(bytes.ptr(), "CANE2IDX", 8) == 0)
-    return cane::load(bytes.ptr(), static_cast<std::size_t>(bytes.size()));
-  return cane::load(std::string_view(reinterpret_cast<const char*>(bytes.ptr()), static_cast<std::size_t>(bytes.size())));
+  return cane::load(bytes.ptr(), static_cast<std::size_t>(bytes.size()));
 }
 
 bool is_cane_file(const String& path) {
   const String extension = path.get_extension().to_lower();
-  if (extension == "cane2") return true;
+  if (extension == "cane") return path.get_file().to_lower() != "project.cane";
   if (extension != "json") return false;
   const Variant value = JSON::parse_string(FileAccess::get_file_as_string(path));
   if (value.get_type() != Variant::DICTIONARY) return false;
@@ -183,11 +180,10 @@ PackedStringArray CaneAsset::get_skin_names() const {
   return names;
 }
 
-PackedStringArray CaneFormatLoader::_get_recognized_extensions() const { return PackedStringArray({"cane2", "json"}); }
+PackedStringArray CaneFormatLoader::_get_recognized_extensions() const { return PackedStringArray({"cane", "json"}); }
 bool CaneFormatLoader::_handles_type(const StringName& type) const { return type == StringName("CaneAsset"); }
 bool CaneFormatLoader::_recognize_path(const String& path, const StringName& type) const {
-  if (type != StringName() && !_handles_type(type)) return false;
-  return _handles_type(type) ? _get_recognized_extensions().has(path.get_extension().to_lower()) : is_cane_file(path);
+  return (type == StringName() || _handles_type(type)) && is_cane_file(path);
 }
 String CaneFormatLoader::_get_resource_type(const String& path) const { return is_cane_file(path) ? "CaneAsset" : ""; }
 PackedStringArray CaneFormatLoader::_get_dependencies(const String& path, bool add_types) const {

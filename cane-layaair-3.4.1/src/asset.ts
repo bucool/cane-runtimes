@@ -88,7 +88,7 @@ function texturePage(image: HTMLImageElement | ImageBitmap, info: TextureData): 
 
 class CaneLoader implements Laya.IResourceLoader {
   async load(task: Laya.ILoadTask): Promise<CaneAsset> {
-    const input = await task.loader.fetch(task.url, task.ext === "json" ? "text" : "arraybuffer", task.progress.createCallback());
+    const input = await task.loader.fetch(task.url, "arraybuffer", task.progress.createCallback());
     const runtime = load(input);
     const base = Laya.URL.getPath(task.url);
     const pending = runtime.textures.map(async info => {
@@ -107,4 +107,4 @@ class CaneLoader implements Laya.IResourceLoader {
   }
 }
 
-Laya.Loader.registerLoader(["cane2"], CaneLoader, CaneAsset.TYPE);
+Laya.Loader.registerLoader(["cane"], CaneLoader, CaneAsset.TYPE);

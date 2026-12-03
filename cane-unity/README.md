@@ -1,6 +1,6 @@
 # Cane for Unity
 
-Native C# Core and a Unity 6.3 adapter for existing Cane JSON and `.cane2`
+Native C# Core and a Unity 6.3 adapter for `.cane` JSON
 exports. Validated with Unity 6000.3.23f1 on Windows x64 Mono and D3D11,
 including Gamma and Linear rendering.
 
@@ -10,11 +10,11 @@ Unity Package Manager **Add package from disk**. Canvas support is compiled when
 
 ## Scene characters
 
-Copy a `.cane2` and its unchanged relative texture files into `Assets`. The
+Copy a `.cane` animation and its unchanged relative texture files into `Assets`. The
 importer creates a `CaneAsset`; its inspector can create a scene character.
 The inspector preview selects setup pose, animation and skin, with playback and
 a time slider. It renders through the same player and mesh adapter as the game.
-For JSON, select the JSON TextAsset and use **Assets → Cane → Create from JSON**.
+For a standalone `.json` file, select its TextAsset and use **Assets → Cane → Create from JSON**.
 That command creates an asset containing the original document bytes and imported
 textures; run it again when the source JSON changes.
 

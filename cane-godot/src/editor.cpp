@@ -9,7 +9,7 @@ void CaneExportPlugin::_export_file(const String& path, const String& type, cons
   if (type != "CaneAsset" && (path.get_extension() != "json" || !is_cane_file(path))) return;
   Ref<CaneAsset> asset = ResourceLoader::get_singleton()->load(path, "CaneAsset");
   if (asset.is_null() || !asset->is_valid()) return;
-  if (path.get_extension() != "json" && path.get_extension() != "cane2") return;
+  if (path.get_extension() != "json" && path.get_extension() != "cane") return;
   // Preserve atlas bytes, including premultiplied transparent texels. The usual
   // Godot texture import is still available to unrelated scene resources.
   for (const auto& page : asset->data()->textures) {

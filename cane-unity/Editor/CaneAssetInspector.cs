@@ -28,7 +28,7 @@ namespace Cane.Unity.Editor
         public override void OnInspectorGUI()
         {
             var asset = (CaneAsset)target;
-            if (asset.Document.Length == 0) { EditorGUILayout.HelpBox("Import a .cane2 file, or use Assets → Cane → Create from JSON.", MessageType.Info); return; }
+            if (asset.Document.Length == 0) { EditorGUILayout.HelpBox("Import a .cane animation, or use Assets → Cane → Create from JSON.", MessageType.Info); return; }
             var data = asset.Data;
             EditorGUILayout.LabelField(data.Name, EditorStyles.boldLabel);
             EditorGUILayout.LabelField($"{data.BoneIds.Length} bones · {data.SlotIds.Length} slots · {data.Animations.Length} animations");
