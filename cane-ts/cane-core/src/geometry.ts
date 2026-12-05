@@ -1,5 +1,7 @@
 import { SkinningBindings } from "./skinning.js";
 
+const emptyIndices = new Uint32Array(0), emptyWeights = new Float64Array(0), emptyRuns = new Int32Array(0);
+
 /** Unweighted positions are attachment-local. Weighted positions are bone-local bind
  * points, one pair per influence. Weights are normalized by the asset compiler. */
 export class Geometry {
@@ -10,9 +12,9 @@ export class Geometry {
   private readonly runs: Int32Array;
   constructor(
     readonly positions: Float64Array,
-    readonly bones: Uint32Array = new Uint32Array(0),
-    readonly weights: Float64Array = new Float64Array(0),
-    readonly starts: Uint32Array = new Uint32Array(0),
+    readonly bones: Uint32Array = emptyIndices,
+    readonly weights: Float64Array = emptyWeights,
+    readonly starts: Uint32Array = emptyIndices,
   ) {
     this.vertexCount = starts.length ? starts.length - 1 : positions.length / 2;
     let influences = 1;
@@ -29,7 +31,7 @@ export class Geometry {
       if (runs.length && runs[runs.length - 2] === a && runs[runs.length - 1] === b) runs[runs.length - 3] = v + 1;
       else runs.push(v + 1, a, b);
     }
-    this.runs = Int32Array.from(runs);
+    this.runs = runs.length ? Int32Array.from(runs) : emptyRuns;
   }
 
   /** Prepared only when an adapter requests GPU skinning. Weighted geometry is slot-independent. */

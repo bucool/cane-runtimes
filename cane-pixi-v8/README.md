@@ -14,14 +14,14 @@ import { Cane, loadAsset } from "@cane-runtime/pixi-v8";
 
 const app = new Application();
 await app.init({ preference: "webgl" });
-const { asset, textures } = await loadAsset("/hero.cane");
+const { asset, textures } = await loadAsset("/hero.caneb");
 const hero = new Cane(asset, textures);
 app.stage.addChild(hero);
 hero.state.set(0, asset.data.animations.get("walk")!, true);
 hero.useTicker(app.ticker);
 ```
 
-`loadAsset` accepts a `.cane` JSON animation and loads its external images with
+`loadAsset` accepts a `.json` or `.caneb` animation and loads its external images with
 Pixi Assets. Textures are shared, owned by Pixi Assets; destroying a character does
 not destroy them. Call `Assets.unload` when no user of the resource remains.
 Exported JSON puts texture metadata first. With a response stream, texture requests

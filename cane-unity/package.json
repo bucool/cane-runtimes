@@ -3,6 +3,6 @@
   "version": "0.2.0-dev.1",
   "displayName": "Cane for Unity",
   "description": "Unity resources, rendering and lifecycle for native Cane Core.",
-  "unity": "6000.3",
+  "unity": "2022.3",
   "dependencies": { "com.cane.core": "0.2.0-dev.1" }
 }

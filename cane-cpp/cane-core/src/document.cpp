@@ -1,5 +1,9 @@
 #include "document.hpp"
 #include <algorithm>
+#include <limits>
+extern "C" {
+#include "puff/puff.h"
+}
 
 namespace cane::format {
 
@@ -50,10 +54,23 @@ Document read_document(const std::uint8_t* bytes, std::size_t size) {
   if (size && bytes[0] != 'C')
     return read_document(std::string_view(reinterpret_cast<const char*>(bytes), size));
   BinaryReader header(bytes, size);
-  header.check(size >= 20 && std::memcmp(bytes, "CANE2IDX", 8) == 0);
+  header.check(size >= 16 && std::memcmp(bytes, "CANE2IDX", 8) == 0);
   header.at = 8;
-  const auto dictionary_size = header.u32(), metadata_size = header.u32(), body_size = header.u32();
-  const std::size_t end = 20ull + dictionary_size + metadata_size, body_start = (end + 7) & ~std::size_t(7);
+  auto dictionary_size = header.u32();
+  std::vector<std::uint8_t> expanded;
+  if (dictionary_size == UINT32_MAX) {
+    const auto length = header.u32();
+    header.check(length >= 12 && length <= 256u * 1024 * 1024 && size - 16 <= std::numeric_limits<unsigned long>::max());
+    header.check(length <= (size - 16) * 1032ull);
+    expanded.resize(8 + length);
+    unsigned long written = length, consumed = static_cast<unsigned long>(size - 16);
+    header.check(puff(expanded.data() + 8, &written, bytes + 16, &consumed) == 0 && written == length && consumed == size - 16);
+    bytes = expanded.data(); size = expanded.size();
+    header = BinaryReader(bytes, size); header.at = 8;
+    dictionary_size = header.u32();
+  }
+  const auto metadata_size = header.u32(), body_size = header.u32();
+  const auto end = 20ull + dictionary_size + metadata_size, body_start = (end + 7) & ~7ull;
   header.check(end <= size && body_start <= size && body_size == size - body_start);
   auto dictionary = read_json(std::string_view(reinterpret_cast<const char*>(bytes + 20), dictionary_size));
   std::vector<std::string> strings; strings.reserve(dictionary.array().size());

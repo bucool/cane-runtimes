@@ -2,12 +2,12 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
-Play skeletal animations exported by the Cane editor as UTF-8 JSON in `.cane` files with their atlas pages. The editor opens `project.cane`. Games load the exported skeleton file, for example `Hero.cane`. Each language Core evaluates the animation. Each engine adapter displays the result using the engine's own rendering and resource APIs.
+Play skeletal animations exported by the Cane editor as UTF-8 `.json` or binary `.caneb` files with their atlas pages. The editor opens `project.cane`. Games load the exported skeleton file, for example `Hero.caneb`. Each language Core evaluates the animation. Each engine adapter displays the result using the engine's own rendering and resource APIs.
 
 | Language Core | Engine adapters |
 | --- | --- |
 | [TypeScript](cane-ts/cane-core/README.md) | [PixiJS](cane-pixi-v8/README.md), [Three.js](cane-three/README.md), [Cocos Creator](cane-cocos-3.8.8/README.md), [LayaAir](cane-layaair-3.4.1/README.md) |
-| [C#](cane-csharp/cane-core/README.md) | [Unity](cane-unity/README.md) with optional [URP](cane-unity-urp/README.md), [UI Toolkit](cane-unity-uitoolkit/README.md) and [Addressables](cane-unity-addressables/README.md) |
+| [C#](cane-csharp/cane-core/README.md) | [Unity 6](cane-unity/README.md) and [Unity 2022.3](cane-unity2022/README.md), with optional [URP](cane-unity-urp/README.md), [UI Toolkit](cane-unity-uitoolkit/README.md) and [Addressables](cane-unity-addressables/README.md) |
 | [C++](cane-cpp/docs/CORE.md) | [Godot](cane-godot/README.md), [Unreal Engine](cane-unreal/README.md) |
 | [Lua](cane-lua/cane-core/README.md) | [TapTap Maker / UrhoX](cane-urhox/README.md) |
 

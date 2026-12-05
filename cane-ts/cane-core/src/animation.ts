@@ -151,20 +151,21 @@ export interface ChannelBinding {
 
 /** @internal Only interrupted transitions need a new combined binding plan. */
 export function bindTimelines(animations: readonly (Animation | null)[]): ChannelBinding[] {
-  const channels: (ChannelBinding | undefined)[] = [], bindings: ChannelBinding[]=[];
+  const channels = new Map<number, ChannelBinding>();
   for (let e = 0; e < animations.length; e++) {
     const timelines = animations[e]?.timelines ?? [];
     for (let t = 0; t < timelines.length; t++) {
       const timeline = timelines[t]!;
-      let binding = channels[timeline.channel];
+      let binding = channels.get(timeline.channel);
       if (!binding) {
-        binding = {channel: timeline.channel, kind: timeline.kind, first:e, timelines:new Array<number>(animations.length).fill(-1)};
-        channels[timeline.channel]=binding;bindings.push(binding);
+        const indices = animations.length === 1 ? [t] : new Array<number>(animations.length).fill(-1);
+        binding = {channel: timeline.channel, kind: timeline.kind, first:e, timelines:indices};
+        channels.set(timeline.channel, binding);
       }
       binding.timelines[e] = t;
     }
   }
-  return bindings;
+  return Array.from(channels.values());
 }
 
 export class Animation {

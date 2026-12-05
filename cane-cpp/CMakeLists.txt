@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(cane_cpp VERSION 0.2.0 LANGUAGES CXX)
+project(cane_cpp VERSION 0.2.0 LANGUAGES C CXX)
 
 option(CANE_BUILD_GODOT "Build the Godot 4.5+ GDExtension" OFF)
 if(CANE_BUILD_GODOT)

@@ -1,0 +1,12 @@
+{
+  "name": "com.cane.unity2022",
+  "version": "0.2.0-dev.1",
+  "displayName": "Cane for Unity 2022 LTS",
+  "description": "Unity 2022.3 integration for the shared Cane scene player and UI Toolkit.",
+  "unity": "2022.3",
+  "dependencies": {
+    "com.cane.core": "0.2.0-dev.1",
+    "com.cane.unity": "0.2.0-dev.1",
+    "com.unity.modules.uielements": "1.0.0"
+  }
+}

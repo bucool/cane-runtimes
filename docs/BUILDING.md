@@ -96,6 +96,7 @@ the permitted build drive.
 
 For Unity 6000.3, use Package Manager **Add package from disk** to install
 `cane-csharp/cane-core/package.json`, then `cane-unity/package.json`.
+For Unity 2022.3, install `cane-unity2022/package.json` after these two packages. The [Unity 2022 guide](../cane-unity2022/README.md) lists its optional integrations.
 Unity compiles the C# source itself; it does not require a separate Core DLL,
 Rust, a native plugin or an external .NET SDK.
 
@@ -104,7 +105,7 @@ dependencies and runtime use are described in the [C# family guide](../cane-csha
 
 ## C++ and Godot
 
-Use CMake 3.20+ and a C++17 compiler with floating-point `std::from_chars`:
+Use CMake 3.20+ with C and C++17 compilers. The C++ standard library needs floating-point `std::from_chars`:
 
 ```powershell
 cmake -S cane-cpp -B .tmp/cpp/build -DCMAKE_BUILD_TYPE=Release
@@ -125,4 +126,4 @@ same target and C runtime as Unreal (`MultiThreadedDLL` for the validated Win64
 build). Enable `Cane` and add `CaneRuntime` to the game module's dependencies.
 Projects using Unreal UMG APIs directly also need their usual `UMG` dependency.
 `CaneEditor` handles import and default material creation and is excluded from
-packaged games. The plugin reads the exported `.cane` JSON document directly.
+packaged games. The plugin reads exported `.json` and `.caneb` files directly.

@@ -7,7 +7,7 @@ The base Cane package has no URP dependency.
 
 ## Choosing a shader
 
-Select a serialized shader reference on `CaneAsset.SceneShader` (or the `.cane`
+Select a serialized shader reference on `CaneAsset.SceneShader` (or the `.caneb`
 importer's `Scene Shader` field):
 
 | Shader | Renderer |

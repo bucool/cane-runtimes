@@ -13,15 +13,14 @@ UCaneFactory::UCaneFactory()
 {
     SupportedClass = UCaneAsset::StaticClass();
     bEditorImport = true;
-    Formats.Add(TEXT("cane;Cane animation"));
+    Formats.Add(TEXT("caneb;Cane binary animation"));
     Formats.Add(TEXT("json;Cane animation JSON"));
 }
 
 bool UCaneFactory::FactoryCanImport(const FString& Filename)
 {
     const FString Ext = FPaths::GetExtension(Filename);
-    if (Ext.Equals(TEXT("cane"), ESearchCase::IgnoreCase))
-        return !FPaths::GetCleanFilename(Filename).Equals(TEXT("project.cane"), ESearchCase::IgnoreCase);
+    if (Ext.Equals(TEXT("caneb"), ESearchCase::IgnoreCase)) return true;
     if (!Ext.Equals(TEXT("json"), ESearchCase::IgnoreCase)) return false;
     // JSON is shared by many importers. Only claim documents this Core accepts.
     TArray<uint8> Bytes;

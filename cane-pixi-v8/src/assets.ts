@@ -14,7 +14,8 @@ export async function loadAsset(url: string): Promise<{asset: RuntimeAsset; text
     if (!response.ok) throw new Error(`${response.status} loading ${url}`);
     const base = new URL(response.url || url, globalThis.location?.href);
     let input: string | Uint8Array, announced = false;
-    if (response.body && (/\.json$/i.test(base.pathname) || response.headers.get("content-type")?.includes("json"))) {
+    if (response.body && (/\.json$/i.test(base.pathname) ||
+      (!/\.caneb$/i.test(base.pathname) && response.headers.get("content-type")?.includes("json")))) {
       const reader = response.body.getReader(), decoder = new TextDecoder();
       const prefix = '{"version":2,"model":{"textures":';
       let text = "";

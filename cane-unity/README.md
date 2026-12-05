@@ -1,6 +1,6 @@
 # Cane for Unity
 
-Native C# Core and a Unity 6.3 adapter for `.cane` JSON
+Native C# Core and a Unity 6.3 adapter for `.json` and `.caneb`
 exports. Validated with Unity 6000.3.23f1 on Windows x64 Mono and D3D11,
 including Gamma and Linear rendering.
 
@@ -8,9 +8,11 @@ Add `cane-csharp/cane-core/package.json`, then this package's `package.json` via
 Unity Package Manager **Add package from disk**. Canvas support is compiled when
 `com.unity.ugui` is installed. Core has no Unity dependency.
 
+For Unity 2022.3 LTS, follow the [Unity 2022 installation guide](../cane-unity2022/README.md).
+
 ## Scene characters
 
-Copy a `.cane` animation and its unchanged relative texture files into `Assets`. The
+Copy a `.caneb` animation and its unchanged relative texture files into `Assets`. The
 importer creates a `CaneAsset`; its inspector can create a scene character.
 The inspector preview selects setup pose, animation and skin, with playback and
 a time slider. It renders through the same player and mesh adapter as the game.

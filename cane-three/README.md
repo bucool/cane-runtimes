@@ -2,7 +2,7 @@
 
 [简体中文](README.zh-CN.md)
 
-Play `.cane` JSON exports in a Three.js r184 scene with `WebGLRenderer`.
+Play `.json` and `.caneb` exports in a Three.js r184 scene with `WebGLRenderer`.
 The adapter uses the workspace TypeScript Core. The character occupies its local XY
 plane, with positive Y up. Both orthographic and perspective cameras can render it.
 
@@ -29,7 +29,7 @@ npm install three@0.184.0 /path/to/cane-runtime-core-0.2.0-dev.1.tgz /path/to/ca
 import { Timer } from "three";
 import { CaneSkeleton, loadAsset } from "@cane-runtime/three";
 
-const asset = await loadAsset("/characters/hero.cane");
+const asset = await loadAsset("/characters/hero.caneb");
 const hero = new CaneSkeleton(asset);
 scene.add(hero);
 hero.state.set(0, asset.runtime.data.animations.get("walk")!, true);

@@ -1,0 +1,8 @@
+{
+  "name": "com.cane.unity.addressables",
+  "version": "0.2.0-dev.1",
+  "displayName": "Cane Addressables",
+  "description": "Shared on-demand texture loading for Cane Unity.",
+  "unity": "2022.3",
+  "dependencies": { "com.cane.unity": "0.2.0-dev.1", "com.unity.addressables": "1.22.3" }
+}

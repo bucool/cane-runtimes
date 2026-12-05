@@ -10,7 +10,7 @@ import { Cane, loadAsset } from "@cane-runtime/pixi-v8";
 
 const app = new Application();
 await app.init({ preference: "webgl" });
-const { asset, textures } = await loadAsset("/hero.cane");
+const { asset, textures } = await loadAsset("/hero.caneb");
 const hero = new Cane(asset, textures);
 app.stage.addChild(hero);
 hero.state.set(0, asset.data.animations.get("walk")!, true);

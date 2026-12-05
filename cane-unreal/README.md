@@ -30,7 +30,7 @@ to your own game module too when calling Unreal widget APIs directly.
 
 ## Assets and playback
 
-Import the existing `.cane` animation export. Texture paths are resolved
+Import the exported `.json` or `.caneb` animation. Texture paths are resolved
 relative to the export. Source animation bytes are preserved inside `UCaneAsset`;
 textures become referenced Unreal subassets and are included when cooking the
 asset. Reimport replaces data only after all source files decode successfully.

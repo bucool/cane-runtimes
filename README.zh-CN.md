@@ -2,12 +2,12 @@
 
 [English](README.md) | **简体中文**
 
-在游戏中播放 Cane 编辑器导出的骨骼动画。运行时直接读取 `.cane` 动画文件（JSON）及其图集。编辑器打开 `project.cane`，游戏加载导出的骨骼文件，例如 `Hero.cane`。各语言的 Core 负责计算动画，各引擎适配器用引擎自己的渲染和资源接口显示结果。
+在游戏中播放 Cane 编辑器导出的骨骼动画。运行时直接读取 `.json` 或 `.caneb` 动画文件及其图集。编辑器打开 `project.cane`，游戏加载导出的骨骼文件，例如 `Hero.caneb`。各语言的 Core 负责计算动画，各引擎适配器用引擎自己的渲染和资源接口显示结果。
 
 | 语言 Core | 引擎适配器 |
 | --- | --- |
 | [TypeScript](cane-ts/cane-core/README.zh-CN.md) | [PixiJS](cane-pixi-v8/README.zh-CN.md)、[Three.js](cane-three/README.zh-CN.md)、[Cocos Creator](cane-cocos-3.8.8/README.zh-CN.md)、[LayaAir](cane-layaair-3.4.1/README.zh-CN.md) |
-| [C#](cane-csharp/cane-core/README.md) | [Unity](cane-unity/README.md)，可选 [URP](cane-unity-urp/README.md)、[UI Toolkit](cane-unity-uitoolkit/README.md) 和 [Addressables](cane-unity-addressables/README.md) |
+| [C#](cane-csharp/cane-core/README.md) | [Unity 6](cane-unity/README.md)、[Unity 2022.3](cane-unity2022/README.md)，可选 [URP](cane-unity-urp/README.md)、[UI Toolkit](cane-unity-uitoolkit/README.md) 和 [Addressables](cane-unity-addressables/README.md) |
 | [C++](cane-cpp/README.zh-CN.md) | [Godot](cane-godot/README.zh-CN.md)、[Unreal Engine](cane-unreal/README.zh-CN.md) |
 | [Lua](cane-lua/cane-core/README.md) | [TapTap Maker / UrhoX](cane-urhox/README.zh-CN.md) |
 

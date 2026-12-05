@@ -16,6 +16,7 @@ export interface Bone {
   inherit?: Inherit;
   skinRequired?: boolean;
 }
+type PackedBone = Pick<Bone, "name" | "length" | "skinRequired"> & {parent: number | null; setup: readonly number[]};
 
 /** Shared compiled data. Names are used only for host lookup, never during evaluation. */
 export class SkeletonData {
@@ -32,12 +33,12 @@ export class SkeletonData {
   readonly sliderSlots: Int32Array;
   readonly sliderOrder: boolean;
 
-  constructor(bones: readonly Bone[], animations: readonly Animation[] = [], constraints: readonly Constraint[] = [], readonly appearance?: Appearance, readonly referenceScale=100) {
+  constructor(bones: readonly (Bone | PackedBone)[], animations: readonly Animation[] = [], constraints: readonly Constraint[] = [], readonly appearance?: Appearance, readonly referenceScale=100) {
     constraints = constraints.map(c => c.kind === "transform" ? {...c, bones:[...c.bones].sort((a,b)=>a-b)} : c);
     this.constraints = constraints;
-    this.parents = Int32Array.from(bones, b => b.parent);
-    this.skinRequired=Uint8Array.from(bones,b=>b.skinRequired?1:0);
-    this.lengths = Float64Array.from(bones, b => b.length ?? 0);
+    this.parents = new Int32Array(bones.length);
+    this.skinRequired = new Uint8Array(bones.length);
+    this.lengths = new Float64Array(bones.length);
     let channels = bones.length * 8;
     this.constraintOffsets = Int32Array.from(constraints, c => { const offset = channels; channels += c.kind === "slider" ? 2 : c.kind === "path" ? 5 : c.kind==="physics"?7:6; return offset; });
     this.slotOffset = channels;
@@ -50,12 +51,18 @@ export class SkeletonData {
     }
     this.sliderSlots=Int32Array.from(sliderSlots);this.sliderOrder=sliderOrder;
     this.setup = new Float64Array(channels + (appearance ? appearance.slots.length * 8 : 0));
+    const names = new Map<string, number>();
     for (let i = 0; i < bones.length; i++) {
-      const b = bones[i]!;
-      this.setup.set([b.x ?? 0, b.y ?? 0, b.rotation ?? 0, b.scaleX ?? 1, b.scaleY ?? 1,
-        b.shearX ?? 0, b.shearY ?? 0, b.inherit ?? Inherit.Normal], i * 8);
+      const b = bones[i]!, p = i * 8;
+      names.set(b.name, i);
+      this.parents[i] = b.parent ?? -1;
+      this.skinRequired[i] = b.skinRequired ? 1 : 0;
+      this.lengths[i] = b.length ?? 0;
+      if ("setup" in b) this.setup.set(b.setup, p);
+      else this.setup.set([b.x ?? 0, b.y ?? 0, b.rotation ?? 0, b.scaleX ?? 1, b.scaleY ?? 1,
+        b.shearX ?? 0, b.shearY ?? 0, b.inherit ?? Inherit.Normal], p);
     }
-    this.boneNames = new Map(bones.map((b, i) => [b.name, i]));
+    this.boneNames = names;
     this.animations = new Map(animations.map(a => [a.name, a]));
     for (let i = 0; i < constraints.length; i++) {
       const c = constraints[i]!;

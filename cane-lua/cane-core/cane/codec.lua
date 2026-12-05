@@ -260,6 +260,9 @@ local function sections(record,allowed)
 end
 return function(input)
     if type(input) == "string" and input:sub(1, 8) == "CANE2IDX" then
+        if unpack("<I4", input, 9) == 0xffffffff then
+            input = require("cane.inflate")(input, unpack("<I4", input, 13))
+        end
         local strings, metadata, body = unpack("<I4I4I4", input, 9)
         local stop = 21 + strings + metadata
         local base = ((stop - 1 + 7) // 8) * 8 + 1

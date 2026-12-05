@@ -10,15 +10,17 @@ export function readCurves(bytes: Uint8Array, view: DataView, start: number, end
   const times = new (timeWidth === 4 ? Float32Array : Float64Array)(bytes.buffer as ArrayBuffer, bytes.byteOffset + timeStart, timeCount), width = timeCount <= 256 ? 1 : timeCount <= 65536 ? 2 : 4;
   let pos = timeStart + timeCount * timeWidth;
   function uint() {
-    let n = 0, shift = 0, b;
-    do {
-      check(pos < end && shift <= 28);
-      b = bytes[pos++]!;
-      check(shift < 28 || b < 16);
-      n |= (b & 127) << shift;
-      shift += 7;
-    } while (b & 128);
-    return n >>> 0;
+    const a = bytes[pos++]!;
+    if (a < 128) return a;
+    const b = bytes[pos++]!, low = (a & 127) | ((b & 127) << 7);
+    if (b < 128) return low;
+    const c = bytes[pos++]!, mid = low | ((c & 127) << 14);
+    if (c < 128) return mid;
+    const d = bytes[pos++]!, high = mid | ((d & 127) << 21);
+    if (d < 128) return high;
+    const last = bytes[pos++]!;
+    check(last < 16 && pos <= end);
+    return (high | (last << 28)) >>> 0;
   }
   check(segments <= end - pos);
   const plan = new Uint32Array(segments), offsets = new Uint32Array(segments + 1);
@@ -40,11 +42,9 @@ export function readCurves(bytes: Uint8Array, view: DataView, start: number, end
   check(total === length && pos + flagCount <= end);
   let flag = pos;
   pos += flagCount;
-  let offset = 0;
   const out = new Float64Array(length), bits = new Uint32Array(1), float = new Float32Array(bits.buffer);
   for (let s = 0; s < segments; s++) {
-    const count = plan[s]! >>> 2;
-    offset = offsets[s]!;
+    const count = plan[s]! >>> 2, offset = offsets[s]!;
     if ((plan[s]! & 3) === 2) {
       out.copyWithin(offset, offsets[count]!, offsets[count + 1]!);
       continue;
@@ -118,7 +118,6 @@ export function readCurves(bytes: Uint8Array, view: DataView, start: number, end
       out[at + 6] = 3 * y2 - 6 * y1;
       out[at + 7] = dv + 3 * y1 - 3 * y2;
     }
-    offset = base + count * stride;
   }
   check(pos === end);
   return out;

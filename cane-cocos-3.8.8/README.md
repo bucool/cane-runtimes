@@ -21,7 +21,7 @@ pnpm --filter @cane-runtime/cocos-3.8.8 bundle
 
 Copy `dist/extension` into the Creator project's `extensions/cane-runtime`
 directory and enable the extension. Use **Cane → Import animation** to select an
-`.cane` document. Keep its exported texture paths beside it.
+`.json` or `.caneb` document. Keep its exported texture paths beside it.
 The importer copies the animation and texture bytes unchanged and creates a
 normal Creator prefab with resource references. Binary files use a `.bin`
 extension inside Creator so its built-in BufferAsset importer handles them.

@@ -107,4 +107,4 @@ class CaneLoader implements Laya.IResourceLoader {
   }
 }
 
-Laya.Loader.registerLoader(["cane"], CaneLoader, CaneAsset.TYPE);
+Laya.Loader.registerLoader(["caneb"], CaneLoader, CaneAsset.TYPE);

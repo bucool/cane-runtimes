@@ -1,13 +1,13 @@
 # Core integration
 
-Link the CMake target `Cane::Core`. It requires C++17 and the standard library;
+Link the CMake target `Cane::Core`. It builds with C and C++17 compilers and the C++ standard library;
 it does not load engine objects, call a renderer or execute host callbacks.
 Godot and Unreal use the same Core sources.
 
 ## Load and evaluate
 
 The host reads files and loads textures. `cane::load(std::string_view)` reads
-UTF-8 JSON from `.cane` files; `cane::load(bytes, size)` also accepts UTF-8 bytes or packed binary buffers. Input storage can be
+UTF-8 JSON from `.json` files; `cane::load(bytes, size)` also accepts UTF-8 bytes or a `.caneb` binary. Input storage can be
 released after loading. Both return a `RuntimeAsset`, whose compiled `data` is
 shared by independent instances. Texture metadata and resource-name tables remain
 on the asset for the adapter.
@@ -81,3 +81,5 @@ shearY and inheritance. Access the constraint channels through
 The current C++ projection evaluates weighted geometry on the CPU. It does not
 expose the optional TypeScript GPU-skinning bindings/shader generator; this is a
 rendering-path difference, not a change to supported animation data or deformation.
+
+Compressed `.caneb` files use Mark Adler’s puff decoder. The source distribution includes its [license notice](../cane-core/src/puff/puff.h).

@@ -81,7 +81,9 @@ Validation belongs at this load boundary, not in frame loops.
 
 #### Binary envelope and records
 
-The 20-byte header is `CANE2IDX`, followed by three little-endian u32 byte counts:
+A binary animation uses the `.caneb` extension. A compressed file starts with the eight-byte signature, the little-endian u32 marker `0xffffffff` and a little-endian u32 expanded byte count (at most 256 MiB). A single raw RFC 1951 DEFLATE stream follows. Its output begins with the dictionary length of the indexed layout below, immediately after the signature. Readers require the declared output length and consume the complete stream. Stored and compressed blocks can occur in the same file.
+
+In the indexed layout the 20-byte header is `CANE2IDX`, followed by three little-endian u32 byte counts:
 UTF-8 JSON string dictionary, fixed metadata, and numeric body. The dictionary is a
 single array of strings. Metadata follows immediately; the body starts at the next
 8-byte boundary. Header sizes describe the entire file, without trailing bytes.

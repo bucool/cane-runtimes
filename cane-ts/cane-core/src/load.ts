@@ -62,7 +62,7 @@ export function load(input: RuntimeDocument | string | ArrayBuffer | Uint8Array)
     check(bones.length === values.length && bones.length * 2 === positions.length &&
       starts[0] === 0 && starts.at(-1) === bones.length &&
       starts.every((v, i) => i === 0 || v > starts[i - 1]!), "Invalid weighted geometry");
-    bones.forEach(bone);
+    for (let i = 0; i < bones.length; i++) index(bones[i]!, m.bones.length);
     return new Geometry(positions, bones, values, starts);
   });
   const geometry = (i: number) => geometries[index(i, geometries.length)]!;
@@ -77,7 +77,7 @@ export function load(input: RuntimeDocument | string | ArrayBuffer | Uint8Array)
       case "mesh": {
         const uvs = buffer(a.uvs, "f32"), indices = buffer(a.indices, "u32");
         check(uvs.length === g.vertexCount * 2 && indices.length % 3 === 0, "Invalid mesh indices or UVs");
-        indices.forEach(i => index(i, g.vertexCount));
+        for (let i = 0; i < indices.length; i++) index(indices[i]!, g.vertexCount);
         const sequence = a.sequence === null ? undefined : sequences[index(a.sequence, sequences.length)]!;
         if (sequence) for (const frame of sequence.frames) check(frame.uvs.length === uvs.length &&
           (!frame.geometry || frame.geometry.vertexCount === g.vertexCount), "Sequence changes mesh topology");
@@ -176,10 +176,7 @@ export function load(input: RuntimeDocument | string | ArrayBuffer | Uint8Array)
       }
     }
   });
-  const bones = m.bones.map(b => ({name: b.name, parent: b.parent ?? -1, length: b.length, skinRequired: b.skinRequired,
-    x: b.setup[0]!, y: b.setup[1]!, rotation: b.setup[2]!, scaleX: b.setup[3]!, scaleY: b.setup[4]!,
-    shearX: b.setup[5]!, shearY: b.setup[6]!, inherit: b.setup[7]!}));
-  return {data: new SkeletonData(bones, animations, constraints, appearance, m.referenceScale), textures: m.textures, animations,
+  return {data: new SkeletonData(m.bones, animations, constraints, appearance, m.referenceScale), textures: m.textures, animations,
     boneIds: m.bones.map(b => b.id), slotIds: m.slots.map(s => s.id), attachmentIds: m.attachments.map(a => a.id),
     skinIds: m.skins.map(s => s.id), constraintIds: m.constraints.map(c => c.id), animationIds: m.animations.map(a => a.id)};
 }

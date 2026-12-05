@@ -15,7 +15,7 @@ static cane::RuntimeAsset decode(const PackedByteArray& bytes) {
 
 bool is_cane_file(const String& path) {
   const String extension = path.get_extension().to_lower();
-  if (extension == "cane") return path.get_file().to_lower() != "project.cane";
+  if (extension == "caneb") return true;
   if (extension != "json") return false;
   const Variant value = JSON::parse_string(FileAccess::get_file_as_string(path));
   if (value.get_type() != Variant::DICTIONARY) return false;
@@ -180,7 +180,7 @@ PackedStringArray CaneAsset::get_skin_names() const {
   return names;
 }
 
-PackedStringArray CaneFormatLoader::_get_recognized_extensions() const { return PackedStringArray({"cane", "json"}); }
+PackedStringArray CaneFormatLoader::_get_recognized_extensions() const { return PackedStringArray({"caneb", "json"}); }
 bool CaneFormatLoader::_handles_type(const StringName& type) const { return type == StringName("CaneAsset"); }
 bool CaneFormatLoader::_recognize_path(const String& path, const StringName& type) const {
   return (type == StringName() || _handles_type(type)) && is_cane_file(path);

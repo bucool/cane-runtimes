@@ -73,7 +73,7 @@ exports.methods = {
   async importDialog() {
     const result = await Editor.Dialog.select({
       title: "Import Cane animation", properties: ["openFile"],
-      filters: [{ name: "Cane", extensions: ["cane", "json"] }],
+      filters: [{ name: "Cane", extensions: ["json", "caneb"] }],
     });
     if (result.canceled || !result.filePaths.length) return;
     const asset = await importFile(result.filePaths[0]);

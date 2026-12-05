@@ -6,19 +6,12 @@ using UnityEditor.AssetImporters;
 
 namespace Cane.Unity.Editor
 {
-    [ScriptedImporter(1, "cane")]
+    [ScriptedImporter(1, "caneb")]
     public sealed class CaneImporter : ScriptedImporter
     {
         public Shader SceneShader;
         public override void OnImportAsset(AssetImportContext context)
         {
-            if (string.Equals(Path.GetFileName(context.assetPath), "project.cane", StringComparison.OrdinalIgnoreCase))
-            {
-                var manifest = new TextAsset(File.ReadAllText(context.assetPath));
-                context.AddObjectToAsset("project", manifest);
-                context.SetMainObject(manifest);
-                return;
-            }
             var asset = Read(context.assetPath);
             asset.SceneShader = SceneShader;
             context.AddObjectToAsset("skeleton", asset); context.SetMainObject(asset);
@@ -45,7 +38,7 @@ namespace Cane.Unity.Editor
             return asset;
         }
         [MenuItem("Assets/Cane/Create from JSON", true)]
-        private static bool CanCreate() => Selection.activeObject is TextAsset && AssetDatabase.GetAssetPath(Selection.activeObject).EndsWith(".json");
+        private static bool CanCreate() => Selection.activeObject is TextAsset && AssetDatabase.GetAssetPath(Selection.activeObject).EndsWith(".json", StringComparison.OrdinalIgnoreCase);
         [MenuItem("Assets/Cane/Create from JSON")]
         private static void Create()
         {

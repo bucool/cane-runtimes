@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.IO.Compression;
 using System.Text;
 
 namespace Cane.Format
@@ -108,10 +109,29 @@ namespace Cane.Format
         private static RuntimeDocument Binary(byte[] data)
         {
             const string magic = "CANE2IDX";
-            if (data.Length < 20) throw new InvalidDataException("Truncated Cane header");
+            if (data.Length < 16) throw new InvalidDataException("Truncated Cane header");
             for (int i = 0; i < magic.Length; i++) if (data[i] != magic[i]) throw new InvalidDataException("Unsupported Cane binary");
-            var header = new BinaryInput(data, 8, 20);
-            long dictionaryEnd = 20L + header.U32(), metadataEnd = dictionaryEnd + header.U32();
+            var header = new BinaryInput(data, 8, data.Length);
+            uint dictionarySize = header.U32();
+            if (dictionarySize == uint.MaxValue)
+            {
+                uint length = header.U32();
+                if (length < 12 || length > 256 * 1024 * 1024 || length > (data.Length - 16) * 1032L)
+                    throw header.Error("Invalid uncompressed length");
+                using var source = new CompressedInput(data);
+                using var stream = new DeflateStream(source, CompressionMode.Decompress);
+                data = new byte[8 + length];
+                for (int at = 8; at < data.Length;)
+                {
+                    int count = stream.Read(data, at, data.Length - at);
+                    if (count == 0) throw header.Error("Incomplete compressed animation");
+                    at += count;
+                }
+                if (stream.ReadByte() != -1 || source.Position != source.Length) throw header.Error("Invalid compressed length");
+                header = new BinaryInput(data, 8, data.Length);
+                dictionarySize = header.U32();
+            }
+            long dictionaryEnd = 20L + dictionarySize, metadataEnd = dictionaryEnd + header.U32();
             long body = (metadataEnd + 7) & ~7L;
             if (body + header.U32() != data.Length) throw header.Error("Invalid binary envelope");
             var stringsReader = new JsonInput(Utf8.GetString(data, 20, checked((int)dictionaryEnd - 20)));
@@ -122,6 +142,22 @@ namespace Cane.Format
             var buffers = new NumericBuffer[views.Length];
             for (int i = 0; i < buffers.Length; i++) buffers[i] = NumericBlocks.Read(data, (int)body, views[i]);
             return new RuntimeDocument(model, buffers);
+        }
+
+        // Deliver the final byte separately so DeflateStream cannot buffer trailing data
+        // past its end marker. A further read means the marker was missing.
+        private sealed class CompressedInput : MemoryStream
+        {
+            internal CompressedInput(byte[] data) : base(data, 16, data.Length - 16, false) { }
+            private int Chunk(int count)
+            {
+                long remaining = Length - Position;
+                if (count == 0) return 0;
+                if (remaining == 0) throw new InvalidDataException("Truncated compressed animation");
+                return (int)Math.Min(count, remaining == 1 ? 1 : remaining - 1);
+            }
+            public override int Read(byte[] buffer, int offset, int count) => base.Read(buffer, offset, Chunk(count));
+            public override int Read(Span<byte> buffer) => base.Read(buffer.Slice(0, Chunk(buffer.Length)));
         }
     }
 }

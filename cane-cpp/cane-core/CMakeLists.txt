@@ -1,7 +1,7 @@
 add_library(cane_core STATIC
   src/math.cpp src/animation.cpp src/geometry.cpp src/clipping.cpp
   src/attachments.cpp src/deform.cpp src/sequence.cpp
-  src/json.cpp src/binary.cpp src/document.cpp src/metadata.cpp src/data.cpp src/constraints.cpp src/load.cpp
+  src/json.cpp src/binary.cpp src/document.cpp src/puff/puff.c src/metadata.cpp src/data.cpp src/constraints.cpp src/load.cpp
   src/skeleton.cpp src/ik.cpp src/transform.cpp src/path.cpp src/physics.cpp src/slider.cpp src/state.cpp)
 add_library(Cane::Core ALIAS cane_core)
 target_include_directories(cane_core PUBLIC include)

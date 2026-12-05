@@ -1,6 +1,6 @@
 # Cane for LayaAir 3.4.1
 
-This TypeScript adapter loads the `.cane` JSON exports.
+This TypeScript adapter loads `.json` and `.caneb` exports.
 It uses the current Core for animation, constraints, skins, clipping, final
 geometry, UVs and tint. Laya owns scene transforms, UI, GPU resources and input.
 The package contains no Spine runtime dependency or previous Cane adapter.
@@ -31,7 +31,7 @@ import { CaneSkeleton } from "@cane-runtime/layaair-3.4.1";
 const node = Laya.stage.addChild(new Laya.Sprite());
 node.pos(400, 600);
 const player = node.addComponent(CaneSkeleton);
-await player.load("heroes/hero.cane");
+await player.load("heroes/hero.caneb");
 player.setAnimation("walk", true);
 ```
 

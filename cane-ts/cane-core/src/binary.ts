@@ -1,6 +1,7 @@
 import type { RuntimeDocument } from "./format.js";
 import { readMetadata, type BinaryView } from "./binary-model.js";
 import { readCurves } from "./binary-curves.js";
+import { inflateIndexed } from "./inflate.js";
 export const types = {f64: Float64Array, f32: Float32Array, u32: Uint32Array};
 const encodings = {...types, u8: Uint8Array, u16: Uint16Array};
 function check(valid: unknown): asserts valid {
@@ -11,9 +12,14 @@ const integer = (n: number) => Number.isSafeInteger(n) && n >= 0;
 /** Indexed records followed by losslessly packed numeric buffers. */
 export function readBinary(input: ArrayBuffer | Uint8Array): RuntimeDocument {
   let bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
+  check(bytes.length >= 16 && bytes.subarray(0, 8).every((v, i) => v === "CANE2IDX".charCodeAt(i)));
   if (bytes.byteOffset % 8) bytes = Uint8Array.from(bytes);
-  check(bytes.length >= 20 && bytes.subarray(0, 8).every((v, i) => v === "CANE2IDX".charCodeAt(i)));
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
+  let view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
+  if (view.getUint32(8, true) === 0xffffffff) {
+    bytes = inflateIndexed(bytes.subarray(16), view.getUint32(12, true));
+    view = new DataView(bytes.buffer);
+  }
+  check(bytes.length >= 20);
   const dictionaryEnd = 20 + view.getUint32(8, true), limit = dictionaryEnd + view.getUint32(12, true);
   const bodyStart = Math.ceil(limit / 8) * 8, bodyLength = view.getUint32(16, true);
   check(bodyStart + bodyLength === bytes.length);

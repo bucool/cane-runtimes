@@ -32,12 +32,12 @@ and [license notice](THIRD_PARTY.md) when distributing a linked library.
 
 ## Assets and playback
 
-`CaneAsset` loads `.cane` animation documents and referenced texture pages. It does
+`CaneAsset` loads `.json` and `.caneb` animation documents and referenced texture pages. It does
 not alter these input files. Ordinary JSON remains a Godot JSON resource. Use a
 type hint when loading animation data explicitly:
 
 ```gdscript
-var asset = ResourceLoader.load("res://character/hero.cane", "CaneAsset")
+var asset = ResourceLoader.load("res://character/hero.caneb", "CaneAsset")
 var character = CaneSprite.new()
 character.asset = asset
 add_child(character)
