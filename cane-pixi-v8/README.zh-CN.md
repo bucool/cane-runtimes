@@ -49,8 +49,13 @@ Pixi Assets 按 URL 缓存，同一 URL 应使用同一组设置。底层 `CaneV
 默认销毁角色会分离插槽对象，`destroy({children:true})` 同时销毁它们。
 直接管理内核的宿主可使用较底层的 `CaneView` 提交 `Draw` 数组。
 
-WebGL2 和 WebGPU 支持单双颜色、普通/相加/正片叠底/滤色混合、直通与预乘 Alpha 贴图。
-`blendColorSpace="linear"` 开启线性混合，默认 gamma。Canvas2D 支持几何、裁剪、Alpha
+Pixi 默认优先创建 WebGL 2 上下文，失败时自动回退到 WebGL 1。要指定 WebGL 1，可使用
+`await app.init({ preference: "webgl", preferWebGLVersion: 1 })`。
+WebGL 1、WebGL 2 和 WebGPU 都支持单色和双色着色、普通/相加/正片叠底/滤色混合、直通与预乘 Alpha 贴图。
+WebGL 1 使用默认的 gamma 混合，线性贴图在硬件过滤后转为 sRGB。重复寻址和 mipmap
+需要宽高均为 2 的幂，使用 32 位索引的大批次需要 `OES_element_index_uint`。
+
+WebGL 2 和 WebGPU 可用 `blendColorSpace="linear"` 开启线性混合。Canvas2D 支持几何、裁剪、Alpha
 和混合模式，但不支持完整颜色与线性混合，可读取 `CANE_PIXI_CANVAS_CAPABILITIES`。
 线性通道支持 WebGL2、WebGPU 的模板遮罩及深度/模板缓冲；目标须为 mip/layer 0 的
 单个 sRGB 编码 rgba8unorm/bgra8unorm 颜色附件。WebGL2 还需要 `EXT_color_buffer_float`，
@@ -60,6 +65,6 @@ WebGL2 和 WebGPU 支持单双颜色、普通/相加/正片叠底/滤色混合�
 暴露 `CanePixi`；PixiJS 为外部依赖，须先加载为 `globalThis.PIXI`。
 
 数据和数学约定见[运行时规范](../specification/runtime/RUNTIME.md)。
-内核与原生编译器测试覆盖导出几何和查询；实际 WebGL2/WebGPU 验证覆盖像素、插槽遮罩、
-线性混合与完整示例操作。Canvas 遵循上述能力边界。性能随设备与工作负载变化，
+内核与原生编译器测试覆盖导出几何和查询。WebGL 1、WebGL 2 和 WebGPU 验证覆盖像素与插槽遮罩，
+后两者还验证线性混合。Canvas 遵循上述能力边界。性能随设备与工作负载变化，
 请按[性能指南](../docs/PERFORMANCE.md)分别测量整帧与加载耗时。

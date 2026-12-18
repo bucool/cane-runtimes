@@ -2,6 +2,60 @@ import { generateTextureBatchBit, generateTextureBatchBitGl, type HighShaderBit 
 
 export const FLAG_LINEAR_BLEND = 16;
 
+// Pixi caches sampler uploads by uniform name, including across shader variants.
+function glTextureBit(count: number): HighShaderBit {
+  const bit = generateTextureBatchBitGl(count);
+  if (count !== 1) return bit;
+  return {
+    ...bit,
+    fragment: {
+      header: bit.fragment!.header!.replace("uTextures[1]", "uCaneSingleTexture"),
+      main: bit.fragment!.main!.replaceAll("uTextures[0]", "uCaneSingleTexture"),
+    },
+  };
+}
+
+/** WebGL 1 uses native filtering and decodes the packed flags per vertex. */
+export function webGL1BatchBit(count: number, light: boolean): HighShaderBit {
+  const base = glTextureBit(count);
+  return {
+    name: "cane-webgl1",
+    vertex: {
+      header: `${base.vertex!.header}
+        in vec4 aLight;
+        out vec4 vLight;
+        out vec3 vFlags;
+        ${light ? "" : "in vec4 aDarkAndFlags; out vec3 vDark;"}`,
+      main: `${base.vertex!.main}
+        vLight = aLight;
+        ${light ? "" : "vDark = aDarkAndFlags.rgb;"}
+        float flags = floor(${light ? "aTextureIdAndRound.x * .5" : "aDarkAndFlags.a * 255.0 + .5"});
+        vFlags = mod(floor(flags / vec3(2.0, 4.0, 8.0)), 2.0);`,
+      end: `if (mod(aTextureIdAndRound.x, 2.0) > .5) gl_Position.xy = roundPixels(gl_Position.xy, uResolution);`,
+    },
+    fragment: {
+      header: `${base.fragment!.header}
+        in vec4 vLight;
+        in vec3 vFlags;
+        ${light ? "" : "in vec3 vDark;"}`,
+      main: base.fragment!.main!,
+      end: `
+        vec3 rgb = outColor.rgb;
+        if (vFlags.y > .5) rgb = outColor.a > 0.0 ? rgb / outColor.a : vec3(0.0);
+        if (vFlags.x > .5) {
+          rgb = mix(rgb * 12.92, 1.055 * pow(rgb, vec3(1.0 / 2.4)) - .055, step(vec3(.0031308), rgb));
+        }
+        rgb = clamp(${light ? "rgb * vLight.rgb" : "mix(vDark, vLight.rgb, rgb)"}, 0.0, 1.0);
+        float alpha = outColor.a * vLight.a;
+        if (vFlags.z > .5) {
+          finalColor = vec4(rgb * (vColor.a > 0.0 ? vColor.rgb / vColor.a : vec3(0.0)), alpha * vColor.a);
+        } else {
+          finalColor = vec4(rgb * alpha, alpha) * vColor;
+        }`,
+    },
+  };
+}
+
 /**
  * Standard sRGB textures use hardware filtering. Conversion between texture and
  * working color spaces occurs before filtering; both batch families share it.
@@ -11,7 +65,7 @@ export const FLAG_LINEAR_BLEND = 16;
  * the first frame by seconds. This preserves texel addressing and interpolation.
  */
 export function caneTextureBit(maxTextures: number, light: boolean, gpu: boolean): HighShaderBit {
-  const base = gpu ? generateTextureBatchBit(maxTextures) : generateTextureBatchBitGl(maxTextures);
+  const base = gpu ? generateTextureBatchBit(maxTextures) : glTextureBit(maxTextures);
   const flags = light ? "vCaneFlags"
     : (gpu ? "u32(round(vDarkAndFlags.a * 255.0))" : "uint(vDarkAndFlags.a * 255.0 + 0.5)");
   const main = Array.from({ length: maxTextures }, (_, i) => gpu
@@ -37,9 +91,7 @@ export function caneTextureBit(maxTextures: number, light: boolean, gpu: boolean
       main: `${base.vertex?.main ?? ""}\nvCaneSampling = ${gpu ? "aTextureIdAndRound.x" : "uint(aTextureIdAndRound.x + .5)"} >> 6u;`,
     },
     fragment: {
-      header: `${!gpu && maxTextures === 1
-        ? base.fragment!.header!.replace("uTextures[1]", "uCaneSingleTexture")
-        : base.fragment?.header ?? ""}\n${gpu
+      header: `${base.fragment?.header ?? ""}\n${gpu
         ? "@in @interpolate(flat) vCaneSampling: u32;"
         : "flat in uint vCaneSampling;"}\n${gpu ? SAMPLE_WGSL : SAMPLE_GLSL}`,
       main: gpu ? /* wgsl */`
@@ -71,7 +123,7 @@ export function caneTextureBit(maxTextures: number, light: boolean, gpu: boolean
         }
       ` : /* glsl */`
         if ((${flags} & 18u) == 0u) {
-          ${maxTextures === 1 ? base.fragment!.main!.replaceAll("uTextures[0]", "uCaneSingleTexture") : base.fragment!.main}
+          ${base.fragment!.main}
         } else {
         uint caneSettings = vCaneSampling;
         vec2 caneSize = vec2(1.0);

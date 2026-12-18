@@ -4,7 +4,7 @@ All adapters read `.json` and `.caneb` animations and the exported atlas pages. 
 
 | Engine | Integration |
 | --- | --- |
-| [PixiJS 8.18.1](../cane-pixi-v8/README.md) | WebGL2 and WebGPU. The Canvas2D path has a reduced color feature set. |
+| [PixiJS 8.18.1](../cane-pixi-v8/README.md) | WebGL 1 (gamma), WebGL 2 and WebGPU. Canvas2D has reduced color support. |
 | [Three.js r184](../cane-three/README.md) | WebGLRenderer, native scene meshes and materials, bone and slot objects. |
 | [Cocos Creator 3.8.8](../cane-cocos-3.8.8/README.md) | Prefab import, scene and UI rendering, WebGL2, WebGPU and Windows native GLES3. |
 | [LayaAir 3.4.1](../cane-layaair-3.4.1/README.md) | Programmatic scene and UI rendering. The guide covers the WebGL2 profile. |

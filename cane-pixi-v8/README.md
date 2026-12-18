@@ -72,9 +72,15 @@ stencil; nested inverse masks use Pixi's alpha-mask isolation to preserve parent
 `CaneView` is the lower-level projection for hosts that manage their own skeletons.
 It accepts final `Draw` arrays; it does not own animation or textures.
 
-WebGL2 and WebGPU support one/two-color tint, normal/additive/multiply/screen blending,
-straight and premultiplied textures, and gamma or linear composition. Set
-`hero.blendColorSpace = "linear"` for linear-light blending. Ordinary sRGB textures
+Pixi tries WebGL 2 first and falls back to WebGL 1. To request WebGL 1 directly, use
+`await app.init({ preference: "webgl", preferWebGLVersion: 1 })`.
+WebGL 1, WebGL 2 and WebGPU support one/two-color tint, normal/additive/multiply/screen
+blending, and straight and premultiplied textures. WebGL 1 uses the default gamma
+composition and converts linear textures to sRGB after hardware filtering. Repeat
+and mipmaps require power-of-two dimensions. Large batches with 32-bit indices
+require `OES_element_index_uint`.
+
+On WebGL 2 and WebGPU, set `hero.blendColorSpace = "linear"` for linear-light blending. Ordinary sRGB textures
 use hardware filtering; color-space conversion uses a separate sampling path.
 Canvas2D retains geometry, clipping, alpha and blend modes, but cannot provide exact
 RGB tint, two-color tint or linear composition. Read `CANE_PIXI_CANVAS_CAPABILITIES`
@@ -92,7 +98,7 @@ expects Pixi as `globalThis.PIXI`. Build output stays under `dist/`.
 
 The [runtime contract](../specification/runtime/RUNTIME.md) defines data,
 ownership and mathematical behavior. Core and native compiler tests cover exported
-geometry and queries. Renderer checks include actual WebGL2/WebGPU pixels, slot masks,
-linear composition and complete example controls; Canvas uses the limits above.
+geometry and queries. Renderer checks cover pixels and slot masks on WebGL 1,
+WebGL 2 and WebGPU, with linear composition checks on WebGL 2 and WebGPU.
 Performance is workload- and device-dependent; measure full frames and startup
 separately as described in the [performance guide](../docs/PERFORMANCE.md).

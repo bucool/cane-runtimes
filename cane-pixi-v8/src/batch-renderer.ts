@@ -35,7 +35,7 @@ import {
   type WebGLRenderer,
 } from "pixi.js";
 import type { BatchSource, CaneView } from "./view.js";
-import { caneTextureBit, FLAG_LINEAR_BLEND } from "./color-shader.js";
+import { caneTextureBit, FLAG_LINEAR_BLEND, webGL1BatchBit } from "./color-shader.js";
 import { CaneLinearPass } from "./linear-pass.js";
 
 export const CANE_PIXI_BATCHER_NAME = "cane";
@@ -113,18 +113,24 @@ class CaneBatchShader extends Shader {
 
   constructor(maxTextures: number, light: boolean, gpuTextures: number) {
     const name = light ? "cane-light-batch" : "cane-batch";
+    const webGL1 = gpuTextures === 0;
+    const version = webGL1 ? "" : "#version 300 es\n";
     super({
       glProgram: GlProgram.from({
         name,
         preferredFragmentPrecision: "highp",
         ...compileHighShaderGl({
-          template: { vertex: `#version 300 es\n${vertexGlTemplate}`, fragment: `#version 300 es\n${fragmentGlTemplate}` },
-          bits: [globalUniformsBitGl, createTintBitGl(light), caneTextureBit(maxTextures, light, false), roundPixelsBitGl],
+          template: { vertex: version + vertexGlTemplate, fragment: version + fragmentGlTemplate },
+          bits: webGL1
+            ? [globalUniformsBitGl, webGL1BatchBit(maxTextures, light), roundPixelsBitGl]
+            : [globalUniformsBitGl, createTintBitGl(light), caneTextureBit(maxTextures, light, false), roundPixelsBitGl],
         }),
       }),
-      gpuProgram: compileHighShaderGpuProgram({
-        name,
-        bits: [createTintBitGpu(light), caneTextureBit(gpuTextures, light, true), roundPixelsBit],
+      ...(!webGL1 && {
+        gpuProgram: compileHighShaderGpuProgram({
+          name,
+          bits: [createTintBitGpu(light), caneTextureBit(gpuTextures, light, true), roundPixelsBit],
+        }),
       }),
       // Pixi's GL uniform-sync cache omits array length from its key. A
       // one-sampler group named uTextures would poison later multi-sampler
@@ -164,6 +170,7 @@ abstract class CaneBatcherBase extends Batcher {
   readonly geometry: Geometry;
   readonly vertexSize: number;
   readonly #light: boolean;
+  // WebGL 1 has no paired WebGPU program. Zero gives it a separate shader cache key.
   gpuTextures = 1;
   #shaderTextures = 1;
   #destroyed = false;
@@ -388,9 +395,6 @@ export class CaneBatchPipe implements RenderPipe<CaneView> {
 
   addRenderable(view: CaneView, instructionSet: InstructionSet): void {
     const renderer = this.#renderer;
-    if (renderer.type === RendererType.WEBGL && (renderer as WebGLRenderer).context.webGLVersion < 2) {
-      throw new Error("Cane's exact color batch path requires WebGL2 or WebGPU.");
-    }
     const data = this.#gpuData(view);
     data.elements.length = view.sources.length;
     for (let i = 0; i < view.sources.length; i++) {
@@ -410,6 +414,9 @@ export class CaneBatchPipe implements RenderPipe<CaneView> {
     mark("begin-linear");
     for (const element of data.elements) batchPipe.addToBatch(element, instructionSet);
     mark("end-linear");
+    if (renderer.type === RendererType.WEBGL && (renderer as WebGLRenderer).context.webGLVersion === 1) {
+      for (const element of data.elements) (element._batcher as CaneBatcherBase).gpuTextures = 0;
+    }
     // Pixi's WebGPU batch adaptor binds geometry before its first pipeline
     // lookup, so a custom batcher's layout key is still zero and can alias
     // another batcher's attribute-name cache. One official lookup primes it.
