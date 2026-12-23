@@ -21,3 +21,7 @@ Play skeletal animations exported by the Cane editor as UTF-8 `.json` or binary 
 Language and engine directories are siblings at the repository root. Projects that reference earlier local engine paths can run `node restore-install-paths.mjs` in their checkout.
 
 See [source builds](docs/BUILDING.md), [engine support](docs/COMPATIBILITY.md) and the [runtime and file format specification](specification/README.md).
+
+## License
+
+Cane Runtimes is licensed under the [MIT License](LICENSE). Third-party components retain their own licenses. See the notices for [puff](cane-cpp/cane-core/src/puff/puff.h) and [godot-cpp](cane-godot/THIRD_PARTY.md).

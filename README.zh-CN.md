@@ -21,3 +21,7 @@
 引擎目录与语言目录在仓库根目录并列。已有项目如引用早期的本地引擎目录，可在源码检出中运行 `node restore-install-paths.mjs` 恢复对应路径。
 
 另见[源码构建说明](docs/BUILDING.md)、[引擎支持范围](docs/COMPATIBILITY.md)和[运行时与动画格式规范](specification/README.md)。
+
+## 许可证
+
+Cane Runtimes 采用 [MIT 许可证](LICENSE)。第三方组件保留各自的许可证，详见 [puff](cane-cpp/cane-core/src/puff/puff.h) 和 [godot-cpp](cane-godot/THIRD_PARTY.md) 的声明。

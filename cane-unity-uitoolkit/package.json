@@ -1,4 +1,5 @@
 {
+  "license": "MIT",
   "name": "com.cane.unity.uitoolkit",
   "version": "0.2.0-dev.1",
   "displayName": "Cane for UI Toolkit",

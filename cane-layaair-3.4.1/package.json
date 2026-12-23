@@ -3,7 +3,7 @@
   "version": "0.2.0-dev.1",
   "private": true,
   "description": "LayaAir 3.4.1 rendering over Cane TypeScript Core.",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

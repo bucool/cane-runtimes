@@ -1,4 +1,5 @@
 {
+  "license": "MIT",
   "name": "cane-runtime",
   "version": "0.2.0",
   "package_version": 2,

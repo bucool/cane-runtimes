@@ -3,7 +3,7 @@
   "version": "0.2.0-dev.1",
   "private": true,
   "description": "PixiJS v8 rendering and resource adapter for the indexed Cane animation kernel.",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "type": "module",
   "sideEffects": true,
   "main": "./dist/index.js",
